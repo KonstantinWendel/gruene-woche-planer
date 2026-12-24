@@ -1,12 +1,13 @@
 import {
   wochentag, istLang, istFach, punkteAmTag, filtere, sortiere, ueberschneidungen, baueNetz, tagesplan, rundeMeter,
   planZuText, textZuPlan, fuegeZusammen, originalLink,
+  pruefeKarten, textZuKarten, bitsZuRaster, rasterPfad,
 } from './logik.js';
 import { baueKarte } from './karte.js';
 
 const $ = (id) => document.getElementById(id);
 const TAGE = [15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
-const ANSICHTEN = ['programm', 'meintag', 'karte', 'infos'];
+const ANSICHTEN = ['programm', 'meintag', 'karte', 'infos', 'tickets'];
 const BREIT = matchMedia('(min-width: 1000px)');
 const RUHIG = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -146,18 +147,19 @@ function waehleTag(tag) {
   speicher.schreib('gw27-tag', tag);
   schreibeAdresse(false);
   zeigeAlles();
-  if (z.ansicht !== 'infos') scrollTo(0, 0);
+  if (!['infos', 'tickets'].includes(z.ansicht)) scrollTo(0, 0);
 }
 
 function zeigeAnsicht() {
   document.body.dataset.ansicht = z.ansicht;
   // Am PC ist die Karte immer sichtbar, links steht dann das Programm
   const links = z.ansicht === 'karte' ? 'programm' : z.ansicht;
-  for (const a of ['programm', 'meintag', 'infos']) $(`v-${a}`).hidden = a !== links;
+  for (const a of ['programm', 'meintag', 'infos', 'tickets']) $(`v-${a}`).hidden = a !== links;
   document.querySelectorAll('.bereiche button').forEach((b) => {
     const an = b.dataset.ansicht === (BREIT.matches ? links : z.ansicht);
     if (an) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  groessen();
   zeigeBlatt();
   zeigeKartenInfo();
   karte.sichtbar();
@@ -597,6 +599,147 @@ function zeigeInfos() {
     <p>Der eigene Plan wird nur auf diesem Gerät gespeichert. Mit „Plan teilen“ in „Mein Tag“ lässt er sich auf ein anderes Gerät übertragen.</p></div>`;
 }
 
+// ------------------------------------------------------------ Tickets
+// Alle Texte stammen aus dem Link und werden nur als Text gesetzt, nie als HTML
+
+let tickets = pruefeKarten(speicher.lies('gw27-karten', null)); // { fuer, karten } oder null
+let vollNr = 0;
+
+// Liest karten=... aus der Adresse, entfernt es dort sofort und liefert die Meldung dazu ('' = war nicht da)
+function holeTickets() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has('karten')) return '';
+  const neu = textZuKarten(p.get('karten'));
+  p.delete('karten');
+  if (neu) p.set('ansicht', 'tickets');
+  history.replaceState(null, '', `${location.pathname}${location.search}#${p}`);
+  if (!neu) return 'Der Ticket-Link ist unvollständig oder ungültig. Es wurde nichts gespeichert.';
+  tickets = neu;
+  speicher.schreib('gw27-karten', neu);
+  zeigeTickets();
+  const n = neu.karten.length;
+  return speicher.geht ? `${n === 1 ? '1 Ticket' : `${n} Tickets`} auf diesem Gerät gespeichert.` : 'Dieser Browser speichert die Tickets nicht dauerhaft. Bitte den Link behalten.';
+}
+
+function element(art, klasse, text) {
+  const e = document.createElement(art);
+  if (klasse) e.className = klasse;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function codeBild(k) {
+  const neu = (art, werte) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', art);
+    for (const [name, wert] of Object.entries(werte)) e.setAttribute(name, wert);
+    return e;
+  };
+  const seite = k.n + 8; // Ruhezone: 4 helle Module rundum
+  const svg = neu('svg', { class: 'code', viewBox: `0 0 ${seite} ${seite}`, 'shape-rendering': 'crispEdges', 'aria-hidden': true });
+  svg.append(neu('rect', { width: seite, height: seite, fill: '#fff' }), neu('path', { d: rasterPfad(bitsZuRaster(k)), fill: '#000' }));
+  svg.dataset.module = seite;
+  return svg;
+}
+
+// Jedes Modul bekommt gleich viele ganze Bildpunkte des Geraets
+function setzeKante(svg, platz) {
+  const dichte = devicePixelRatio || 1;
+  const kante = (Math.max(1, Math.floor((platz * dichte) / svg.dataset.module)) / dichte) * svg.dataset.module;
+  svg.style.width = svg.style.height = `${kante}px`;
+}
+function groessen() {
+  const breite = $('v-tickets').clientWidth;
+  if (breite) $('v-tickets').querySelectorAll('.code').forEach((c) => setzeKante(c, Math.min(breite, 344)));
+  const feld = $('voll-feld');
+  if ($('voll').open && feld.firstChild) setzeKante(feld.firstChild, Math.min(feld.clientWidth, feld.clientHeight, 720));
+  const h1 = document.querySelector('h1');
+  h1.classList.remove('eng');
+  h1.classList.toggle('eng', h1.scrollWidth > h1.clientWidth);
+}
+
+function zeigeTickets() {
+  const v = $('v-tickets');
+  $('nav-tickets').hidden = !tickets;
+  $('nav-tickets').parentNode.classList.toggle('fuenf', !!tickets);
+  $('untertitel').textContent = tickets?.fuer ? `für ${tickets.fuer}` : 'Tagesplaner';
+  const titel = element('h2', '', 'Tickets');
+  titel.id = 'tickets-titel';
+  titel.tabIndex = -1;
+  v.replaceChildren(titel);
+  if (!tickets) {
+    const leer = element('div', 'leer');
+    const zurueck = element('button', 'haupt', 'Zum Programm');
+    zurueck.type = 'button';
+    zurueck.dataset.gehe = 'programm';
+    leer.append(element('h3', '', 'Keine Tickets gespeichert'), element('p', '', 'Auf diesem Gerät sind keine Tickets hinterlegt.'), zurueck);
+    v.append(leer);
+    return;
+  }
+  v.append(element('p', 'unterzeile', 'Am Einlass zusammen mit dem Personalausweis zeigen. Bildschirm hell stellen.'));
+  tickets.karten.forEach((k, i) => {
+    const a = element('article', 'ticket');
+    a.append(element('h3', '', k.name));
+    const art = [k.art, k.gilt].filter(Boolean).join(' · ');
+    if (art) a.append(element('p', '', art));
+    a.append(element('p', 'ticket-nr', `Nr. ${k.nr}`));
+    const b = element('button', 'code-knopf');
+    b.type = 'button';
+    b.append(codeBild(k), element('span', '', 'Groß zeigen'), element('span', 'nur-vorlesen', `: QR-Code von ${k.name}`));
+    b.onclick = () => oeffneVoll(i);
+    a.append(b);
+    v.append(a);
+  });
+  const weg = element('button', 'tickets-weg', 'Tickets von diesem Gerät entfernen');
+  weg.type = 'button';
+  weg.onclick = () => oeffne($('karten-weg'));
+  v.append(weg);
+}
+
+function fuelleVoll(i) {
+  const { karten } = tickets;
+  vollNr = i % karten.length;
+  const k = karten[vollNr];
+  $('voll-name').textContent = k.name;
+  $('voll-nr').textContent = `Nr. ${k.nr}`;
+  $('voll-feld').replaceChildren(codeBild(k));
+  $('voll-fuss').hidden = karten.length < 2;
+  $('voll-zahl').textContent = `${vollNr + 1} von ${karten.length}`;
+  groessen();
+}
+
+// Ein eigener Eintrag im Verlauf, damit auch "Zurueck" am Handy nur den Code schliesst
+function oeffneVoll(i) {
+  history.pushState({ voll: true }, '', location.href);
+  oeffne($('voll'));
+  fuelleVoll(i);
+}
+
+function bedieneTickets() { // geht auch, wenn das Programm nicht geladen werden konnte
+  let selbst = false;
+  $('voll-zu').onclick = () => schliesse($('voll'));
+  $('voll-weiter').onclick = () => fuelleVoll(vollNr + 1);
+  $('voll').addEventListener('close', () => { if (history.state?.voll) { selbst = true; history.back(); } });
+  addEventListener('popstate', (ev) => {
+    const eigen = selbst;
+    selbst = false;
+    if (!eigen && !$('voll').open) return;
+    schliesse($('voll'));
+    if (!location.hash.includes('karten=')) ev.stopImmediatePropagation(); // dieselbe Ansicht, nichts neu zeichnen
+  });
+  $('kw-nein').onclick = () => schliesse($('karten-weg'));
+  $('kw-ja').onclick = () => {
+    schliesse($('karten-weg'));
+    try { localStorage.removeItem('gw27-karten'); } catch { /* war nicht gespeichert */ }
+    tickets = null;
+    zeigeTickets();
+    if (!karte) return;
+    geheZu('programm');
+    melde('Die Tickets sind von diesem Gerät entfernt.');
+  };
+  addEventListener('resize', groessen);
+  document.fonts?.ready.then(groessen);
+}
+
 // ------------------------------------------------------------ Meldung und Dialoge
 
 let meldungsUhr;
@@ -778,9 +921,20 @@ function bediene() {
 
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && z.halle && !document.querySelector('dialog[open]')) schliesseBlatt(); });
   addEventListener('beforeprint', fuelleDruck);
-  addEventListener('popstate', () => { const p = liesAdresse(); zeigeAlles(); scrollTo(0, rollen[z.ansicht] || 0); if (p) frageUebernehmen(p); });
+  const ausAdresse = () => {
+    const meldung = holeTickets();
+    const p = liesAdresse();
+    zeigeAlles();
+    scrollTo(0, meldung ? 0 : rollen[z.ansicht] || 0);
+    if (meldung) { schreibeAdresse(false); melde(meldung); }
+    if (p) frageUebernehmen(p);
+  };
+  addEventListener('popstate', ausAdresse);
+  addEventListener('hashchange', () => { if (location.hash.includes('karten=')) ausAdresse(); });
   BREIT.addEventListener('change', zeigeAlles);
-  addEventListener('storage', (ev) => { if (ev.key === 'gw27-plan') { ladePlan(); zeigeAlles(); } });
+  addEventListener('storage', (ev) => { if (ev.key === 'gw27-plan') { ladePlan(); zeigeAlles(); }
+    if (ev.key === 'gw27-karten') { tickets = pruefeKarten(speicher.lies('gw27-karten', null)); schliesse($('voll')); zeigeTickets(); groessen(); }
+  });
   const masse = () => {
     document.documentElement.style.setProperty('--kopf', `${$('kopf').offsetHeight}px`);
     document.documentElement.style.setProperty('--titel', BREIT.matches ? '0px' : `${$('kopf-zeile').offsetHeight}px`);
@@ -802,6 +956,9 @@ async function hole(pfad) {
 }
 
 async function los() {
+  const meldung = holeTickets(); // zuerst, damit die Daten nicht in der Adresse stehen bleiben
+  zeigeTickets();
+  bedieneTickets();
   try {
     [daten, karteDaten] = await Promise.all([hole('daten/programm.json'), hole('daten/karte.json')]);
   } catch (fehler) {
@@ -810,6 +967,7 @@ async function los() {
     $('laden').innerHTML = `<b>Das Programm konnte nicht geladen werden.</b><br>${location.protocol === 'file:'
       ? 'Die Seite muss über eine Internetadresse geöffnet werden, nicht als Datei vom Rechner.'
       : 'Bitte die Internetverbindung prüfen und die Seite neu laden.'}<br><button type="button" onclick="location.reload()">Neu laden</button>`;
+    if (tickets) { $('v-tickets').hidden = false; groessen(); } // die Eintrittskarten gehen auch ohne Programm
     return;
   }
   nachK = new Map(daten.events.map((e) => [e.k, e]));
@@ -830,6 +988,7 @@ async function los() {
   else if (z.halle) karte.zuHalle(z.halle);
   if (geteilt) frageUebernehmen(geteilt);
   else schreibeAdresse(false);
+  if (meldung) melde(meldung);
 }
 
 los();

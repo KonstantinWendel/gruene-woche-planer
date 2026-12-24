@@ -18,6 +18,7 @@
   <symbol id="i-meintag" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15.5" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4M9 15l2.2 2.2 4-4"/></symbol>
   <symbol id="i-karte" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.7v13L9 17.5l6 2.2 5.5-2.2v-13L15 6.7zM9 4.5v13M15 6.7v13"/></symbol>
   <symbol id="i-infos" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.7"/><path d="M12 11v5.5M12 7.6v.1"/></symbol>
+  <symbol id="i-tickets" viewBox="0 0 24 24"><path d="M3.5 6h17v4a2 2 0 0 0 0 4v4h-17v-4a2 2 0 0 0 0-4zM14.5 6v1.5M14.5 11v2M14.5 16.5V18"/></symbol>
   <symbol id="i-suche" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
   <symbol id="i-merken" viewBox="0 0 24 24"><path d="M6.5 4h11v16.5L12 16.3l-5.5 4.2z"/></symbol>
   <symbol id="i-runter" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
@@ -29,7 +30,7 @@
 
 <header class="kopf" id="kopf">
   <div class="kopf-zeile" id="kopf-zeile">
-    <h1>Grüne Woche 2027 · Tagesplaner</h1>
+    <h1>Grüne Woche 2027 · <span id="untertitel">Tagesplaner</span></h1>
   </div>
   <div class="tage" id="tage" role="group" aria-label="Messetag wählen"></div>
   <nav class="bereiche" aria-label="Bereiche">
@@ -37,6 +38,7 @@
     <button type="button" data-ansicht="meintag"><svg class="i" aria-hidden="true"><use href="#i-meintag"/></svg>Mein Tag<span class="zaehler" id="zahl-meintag" hidden></span></button>
     <button type="button" data-ansicht="karte"><svg class="i" aria-hidden="true"><use href="#i-karte"/></svg>Karte</button>
     <button type="button" data-ansicht="infos"><svg class="i" aria-hidden="true"><use href="#i-infos"/></svg>Infos</button>
+    <button type="button" data-ansicht="tickets" id="nav-tickets" hidden><svg class="i" aria-hidden="true"><use href="#i-tickets"/></svg>Tickets</button>
   </nav>
 </header>
 
@@ -46,6 +48,7 @@
     <section id="v-programm" class="ansicht" aria-labelledby="programm-titel" hidden></section>
     <section id="v-meintag" class="ansicht" aria-labelledby="meintag-titel" hidden></section>
     <section id="v-infos" class="ansicht" aria-labelledby="infos-titel" hidden></section>
+    <section id="v-tickets" class="ansicht" aria-labelledby="tickets-titel" hidden></section>
   </main>
   <section id="v-karte" aria-label="Hallenplan mit Laufwegen">
     <div class="reiter" id="k-oben"></div>
@@ -98,6 +101,21 @@
     <button type="button" id="t-kopieren">Link kopieren</button>
   </div>
   <p id="t-status" role="status"></p>
+</dialog>
+
+<dialog id="voll" aria-labelledby="voll-name">
+  <div class="voll-kopf"><div><h2 id="voll-name"></h2><p id="voll-nr"></p></div><button type="button" id="voll-zu">Schließen</button></div>
+  <div class="voll-feld" id="voll-feld"></div>
+  <div class="voll-fuss" id="voll-fuss"><p id="voll-zahl" role="status"></p><button type="button" id="voll-weiter">Nächstes Ticket</button></div>
+</dialog>
+
+<dialog id="karten-weg" aria-labelledby="kw-titel">
+  <h2 id="kw-titel">Tickets entfernen?</h2>
+  <p>Sie werden von diesem Gerät gelöscht. Zurückholen lassen sie sich nur über den Link, mit dem sie gekommen sind.</p>
+  <div class="dialog-fuss">
+    <button type="button" class="haupt" id="kw-ja">Entfernen</button>
+    <button type="button" id="kw-nein">Behalten</button>
+  </div>
 </dialog>
 
 <section id="druck" aria-hidden="true"></section>

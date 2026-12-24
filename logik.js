@@ -163,3 +163,61 @@ export function originalLink(e) {
   const name = e.slug || encodeURIComponent(e.titel.replaceAll(' ', '-'));
   return `https://www.gruenewoche.de/de/events/programm/#eventdate--${name}--${encodeURIComponent(e.id)}`;
 }
+
+// ------------------------------------------------------------ Tickets
+// Kommen einmalig ueber den Link (karten=...) und bleiben auf dem Geraet. In den Projektdateien stehen keine.
+// { v: 1, fuer, karten: [{ name, nr, art, gilt, n, bits }] }, bits: n * n Module zeilenweise, 1 = dunkel, Base64url
+
+const zuBase64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function vonBase64(text) {
+  if (typeof text !== 'string' || !/^[A-Za-z0-9_-]+$/.test(text)) throw new Error('kein Base64url');
+  return Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (z) => z.charCodeAt(0));
+}
+
+export function rasterZuBits(raster) { // raster: Zeilen aus 0 und 1
+  const alle = raster.flat();
+  const bytes = new Uint8Array(Math.ceil(alle.length / 8));
+  alle.forEach((an, i) => { if (an) bytes[i >> 3] |= 128 >> (i & 7); });
+  return zuBase64(bytes);
+}
+
+export function bitsZuRaster({ n, bits }) {
+  const bytes = vonBase64(bits);
+  return Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => (bytes[(y * n + x) >> 3] >> (7 - ((y * n + x) & 7))) & 1));
+}
+
+// Saubere Kopie nur mit den bekannten Feldern, oder null, sobald etwas nicht stimmt
+export function pruefeKarten(roh) {
+  const text = (t, pflicht) => (t === undefined && !pflicht) || (typeof t === 'string' && t.length <= 80 && (!pflicht || t.trim() !== ''));
+  if (roh?.v !== 1 || !text(roh.fuer) || !Array.isArray(roh.karten) || !roh.karten.length || roh.karten.length > 6) return null;
+  const karten = [];
+  for (const k of roh.karten) {
+    if (!k || !text(k.name, true) || !text(k.nr, true) || !text(k.art) || !text(k.gilt)) return null;
+    if (!Number.isInteger(k.n) || k.n < 21 || k.n > 177 || (k.n - 17) % 4) return null;
+    try { if (vonBase64(k.bits).length !== Math.ceil((k.n * k.n) / 8)) return null; } catch { return null; }
+    karten.push({ name: k.name.trim(), nr: k.nr.trim(), art: (k.art || '').trim(), gilt: (k.gilt || '').trim(), n: k.n, bits: k.bits });
+  }
+  return { v: 1, fuer: (roh.fuer || '').trim(), karten };
+}
+
+export const kartenZuText = (wert) => zuBase64(new TextEncoder().encode(JSON.stringify(wert)));
+export function textZuKarten(text) {
+  try {
+    if (text.length > 60000) return null;
+    return pruefeKarten(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(vonBase64(text))));
+  } catch { return null; }
+}
+
+// SVG-Pfad: je Zeile ein Rechteck pro Folge dunkler Module, mit rand hellen Modulen rundum
+export function rasterPfad(raster, rand = 4) {
+  let pfad = '';
+  raster.forEach((zeile, y) => {
+    for (let x = 0; x < zeile.length; x++) {
+      if (!zeile[x]) continue;
+      const von = x;
+      while (zeile[x + 1]) x++;
+      pfad += `M${von + rand} ${y + rand}h${x - von + 1}v1h-${x - von + 1}z`;
+    }
+  });
+  return pfad;
+}

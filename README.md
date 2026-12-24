@@ -51,6 +51,10 @@ Alles nach dem `#` ist optional: `#tag=2027-01-16&ansicht=karte`
 | `punkt` | Kennung eines Programmpunkts, wird auf der Karte hervorgehoben |
 | `plan` | geteilter Plan, z. B. `16.a1b2c3.d4e5f6_17.0a1b2c`, wird erst nach Rückfrage übernommen |
 
+## Tickets
+
+Eintrittskarten kommen über einen privaten Link mit dem Zusatz `karten=…` hinter dem `#`. Die App speichert sie nur im Browser des Geräts (`gw27-karten`), entfernt den Zusatz sofort aus der Adresse und zeigt sie unter „Tickets“. In dieses öffentliche Repository gehören weder Ticketdaten noch solche Links. Wer den Link hat, hat auch die Tickets.
+
 ## Quelle und Urheberrecht
 
 Programm- und Plandaten: gruenewoche.de. Übernommen sind nur Titel, Zeiten, Orte, Veranstalter und Kategorien. Die Originaltexte, Bilder und Logos der Messe sind bewusst nicht enthalten, die Kurzbeschreibungen sind in eigenen Worten geschrieben, die Karte ist selbst gezeichnet. Die geladenen Rohdaten in `werkzeuge/roh/` bleiben lokal und kommen durch `.gitignore` nicht ins Repository.

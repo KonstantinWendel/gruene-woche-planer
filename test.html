@@ -71,6 +71,28 @@ try {
   pruefe('Pläne zusammenführen', L.fuegeZusammen({ 16: ['a', 'b'] }, { 16: ['b', 'c'], 17: ['d'] })[16].join() === 'a,b,c');
   pruefe('Alle Links zeigen auf gruenewoche.de', daten.events.every((e) => new URL(L.originalLink(e)).host === 'www.gruenewoche.de'));
 
+  // Tickets: ausgedachte Daten, das Muster sieht nur aus wie ein QR-Code
+  const muster = (n) => Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => {
+    const ecke = [[0, 0], [n - 7, 0], [0, n - 7]].find(([a, b]) => x >= a - 1 && x <= a + 7 && y >= b - 1 && y <= b + 7);
+    if (!ecke) return (x * 7 + y * 13 + x * y) % 5 < 2 ? 1 : 0;
+    const r = Math.max(Math.abs(x - ecke[0] - 3), Math.abs(y - ecke[1] - 3));
+    return r === 3 || r <= 1 ? 1 : 0;
+  }));
+  const beispiel = () => ({ v: 1, fuer: 'Erika und Jörg', karten: [
+    { name: 'Erika Muster', nr: 'TEST1-1', art: 'Dauerkarte', gilt: 'An allen Messetagen', n: 45, bits: L.rasterZuBits(muster(45)) },
+    { name: 'Jörg Muster', nr: 'TEST1-2', art: '', gilt: '', n: 21, bits: L.rasterZuBits(muster(21)) }] });
+  const mit = (aendere) => { const b = beispiel(); aendere(b); return L.textZuKarten(L.kartenZuText(b)); };
+  const wieder = L.textZuKarten(new URLSearchParams(`karten=${L.kartenZuText(beispiel())}`).get('karten'));
+  pruefe('Tickets hin und zurück', JSON.stringify(wieder) === JSON.stringify(beispiel()) && JSON.stringify(L.bitsZuRaster(wieder.karten[0])) === JSON.stringify(muster(45)));
+  pruefe('Tickets: ungültige Version', mit((b) => { b.v = 2; }) === null && mit((b) => { delete b.v; }) === null);
+  pruefe('Tickets: falsche Bitlänge oder Größe', mit((b) => { b.karten[0].n = 41; }) === null && mit((b) => { b.karten[0].n = 44; }) === null && mit((b) => { b.karten[0].bits = b.karten[0].bits.slice(4); }) === null);
+  pruefe('Tickets: zu lange Texte', mit((b) => { b.fuer = 'x'.repeat(81); }) === null && mit((b) => { b.karten[1].name = 'x'.repeat(81); }) === null && mit((b) => { b.fuer = 'x'.repeat(80); }) !== null);
+  pruefe('Tickets: kaputter Link, falsche Typen, zu viele', ['', '%%%', 'abc', '<b>'].every((t) => L.textZuKarten(t) === null) && mit((b) => { b.karten[0].name = 5; }) === null
+    && mit((b) => { b.karten = Array(7).fill(b.karten[0]); }) === null && mit((b) => { b.karten = []; }) === null);
+  const gemalt = Array.from({ length: 53 }, () => Array(53).fill(0));
+  for (const [, x, y, b] of L.rasterPfad(muster(45)).matchAll(/M(\d+) (\d+)h(\d+)v1/g)) for (let i = 0; i < b; i++) gemalt[y][Number(x) + i]++;
+  pruefe('Tickets: gezeichnetes Raster stimmt', gemalt.every((zeile, y) => zeile.every((w, x) => w === (muster(45)[y - 4]?.[x - 4] || 0))));
+
   // Die echte App in einem Rahmen: merken, entfernen, Speicher
   const vorher = { ...localStorage };
   localStorage.setItem('gw27-begruesst', 'true');

@@ -41,7 +41,8 @@ main:focus, h2:focus { outline: none; }
 /* Kopf: ein Band. Am Handy rollt die Titelzeile weg, der Kalenderstreifen bleibt stehen */
 .kopf { position: sticky; top: calc(var(--titel) * -1); z-index: 20; background: var(--dunkelgruen); color: var(--weiss); }
 .kopf-zeile { padding: 12px var(--seite) 8px; }
-h1 { color: inherit; font-size: var(--s3); }
+h1 { color: inherit; font-size: var(--s3); line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h1.eng { font-size: var(--s5); }
 .tage { position: relative; display: flex; padding: 0 calc(var(--seite) - 12px); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .tage::-webkit-scrollbar, .reiter::-webkit-scrollbar { display: none; }
 .tag { position: relative; flex: 1 0 60px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 64px; padding: 4px 0 4px 12px; border-radius: 0; color: var(--weiss); }
@@ -58,6 +59,7 @@ h1 { color: inherit; font-size: var(--s3); }
 .bereiche { position: fixed; z-index: 21; left: 0; right: 0; bottom: 0; display: flex; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--linie); background: var(--weiss); }
 .bereiche button { position: relative; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 4px; min-height: 63px; border-radius: 0; color: var(--leise); font-size: var(--s5); }
 .bereiche button[aria-current] { color: var(--gruen); box-shadow: inset 0 3px 0 var(--gruen); }
+.bereiche.fuenf button { flex: 1 1 auto; }
 .bereiche .zaehler { position: absolute; top: 6px; left: calc(50% + 8px); }
 
 /* Inhalt */
@@ -171,6 +173,24 @@ section > .punkt:last-child { border-bottom: 0; }
 .tafel button:hover .zeig { text-decoration: underline; }
 .absatz p + p { margin-top: 12px; }
 .absatz a { display: inline-block; padding: 9px 0; }
+
+/* Tickets: der Code immer reines Schwarz auf Weiss */
+.ticket { padding: 24px 0 12px; border-bottom: 1px solid var(--linie); }
+.ticket h3 { margin-bottom: 4px; }
+.ticket-nr { margin-top: 4px; color: var(--leise); font-size: var(--s5); line-height: 20px; }
+.code { display: block; background: #fff; }
+.code-knopf { flex-direction: column; align-items: flex-start; gap: 0; max-width: 100%; margin-top: 4px; }
+.code-knopf > span:not(.nur-vorlesen) { padding: 8px 0 12px; }
+.tickets-weg { margin-top: 24px; }
+#voll { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 0; background: #fff; box-shadow: none; }
+#voll[open] { display: flex; flex-direction: column; }
+#voll::before { display: none; }
+.voll-kopf, .voll-fuss { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.voll-kopf > div { min-width: 0; overflow-wrap: anywhere; }
+.voll-kopf button { flex: none; min-height: 44px; margin-top: -8px; }
+.voll-kopf p, .voll-fuss p { margin: 4px 0 0; }
+.voll-fuss { align-items: center; }
+.voll-feld { flex: 1; min-height: 0; display: grid; place-items: center; margin: 12px 0; }
 
 /* Karte: flacher Lageplan */
 #v-karte { display: none; position: fixed; inset: var(--kopf) 0 var(--fuss); background: var(--hellgrau); overflow: hidden; }
@@ -292,7 +312,8 @@ body[data-ansicht="karte"] .meldung { bottom: auto; top: var(--kopf); }
 @media (min-width: 1000px) {
   :root { --fuss: 0px; --seite: 32px; --zeit: 80px; }
   .kopf-zeile { padding: 20px var(--seite) 16px; }
-  h1 { font-size: var(--s2); }
+  h1 { max-width: calc(100% - 460px); font-size: var(--s2); line-height: 26px; }
+  h1.eng { font-size: var(--s3); }
   .tag { flex: 0 1 104px; }
   .tag .zaehler { right: 12px; }
   .bereiche { position: absolute; top: 0; bottom: auto; left: auto; right: var(--seite); gap: 32px; padding: 0; border: 0; background: none; }
