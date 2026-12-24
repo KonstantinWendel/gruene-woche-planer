@@ -61,3 +61,7 @@ Programm- und Plandaten: gruenewoche.de. Übernommen sind nur Titel, Zeiten, Ort
 - Bei rund 12 % der Punkte ist der Ort nur auf Hallenebene oder ungefähr bekannt. Die Lage des CityCube ist von Hand gesetzt.
 - Bei mehrtägigen Angeboten nimmt die App an, dass die Uhrzeit für jeden Tag gilt.
 - Hallen und Eingänge können sich kurzfristig ändern.
+
+## Schriften
+
+Überschriften in Fira Sans Bold (Copyright The Mozilla Foundation und Telefonica S.A.), Fließtext in Open Sans (Copyright The Open Sans Project Authors). Beide stehen unter der [SIL Open Font License 1.1](https://openfontlicense.org) und liegen in `schrift/`, sie werden nicht von fremden Servern geladen.

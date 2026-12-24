@@ -11,7 +11,7 @@ const neu = (name, attribute = {}, text) => {
 const punkte = (liste) => liste.map((p) => p.join(',')).join(' ');
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)');
 
-export function baueKarte(d, { beiHalle, hallenName }) {
+export function baueKarte(d, { beiHalle, beiStation, beiLeer, hallenName }) {
   const svg = $('plan');
   const welt = neu('g', { class: 'welt' });
   const schilder = neu('g', { class: 'schilder' });
@@ -50,13 +50,15 @@ export function baueKarte(d, { beiHalle, hallenName }) {
   nummern.forEach((n) => schilder.append(n.el));
   const feste = []; // { el, ort }
   const schild = (el, ort) => { feste.push({ el, ort }); schilder.append(el); };
-  for (const [art, name, zeichen] of [['wc', 'Toiletten', 'WC'], ['essen', 'Essen und Trinken', 'Essen'], ['garderobe', 'Garderobe', 'Garderobe']]) {
+  const ESSEN = 'M-5 -7 V-2 Q-5 0 -3 0 Q-1 0 -1 -2 V-7 M-3 -7 V7 M5 7 V-7 Q2 -5 2 0 L5 1';
+  const BUEGEL = 'M-2 -5 Q-2 -7 0 -7 Q2 -7 2 -5 Q2 -3 0 -2 L8 4 Q8 5 7 5 H-7 Q-8 5 -8 4 L0 -2';
+  for (const [art, name] of [['wc', 'Toiletten'], ['essen', 'Essen und Trinken'], ['garderobe', 'Garderobe']]) {
     d[art].forEach((ort) => {
       const g = neu('g', { class: `poi p-${art}`, role: 'img', 'aria-label': name });
-      const b = zeichen.length * 7.2 + 12;
-      g.append(neu('rect', { x: -b / 2, y: -10, width: b, height: 20, rx: 5 }), neu('text', { y: 0.5 }, zeichen));
+      const b = art === 'wc' ? 28 : 24;
+      g.append(neu('rect', { x: -b / 2, y: -11, width: b, height: 22, rx: 3 }), art === 'wc' ? neu('text', { y: 0.5 }, 'WC') : neu('path', { d: art === 'essen' ? ESSEN : BUEGEL }));
       schild(g, ort);
-      Object.assign(feste.at(-1), { art, platz: b + 2 });
+      Object.assign(feste.at(-1), { art });
     });
   }
   const eingaenge = [];
@@ -85,13 +87,13 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     Object.assign(feste.at(-1), lage);
   });
   const bus = neu('g', { class: 'bahn bus', role: 'img', 'aria-label': 'Haltestelle Shuttlebus zum Olympiastadion' });
-  bus.append(neu('circle', { r: 11 }), neu('text', { class: 'zeichen klein', y: 0.5 }, 'Bus'));
+  bus.append(neu('circle', { r: 11 }), neu('text', { class: 'zeichen', y: 0.5 }, 'B'));
   schild(bus, d.bus);
   Object.assign(feste.at(-1), { box: [-12, -12, 12, 12] });
 
   const kompass = neu('g', { class: 'kompass', role: 'img', 'aria-label': 'Nordpfeil' });
-  kompass.append(neu('circle', { r: 20 }), neu('path', { d: 'M0 -15 L5 3 L0 0 L-5 3 Z', transform: `rotate(${(Math.atan2(d.nord[0], -d.nord[1]) * 180) / Math.PI})` }),
-    neu('text', { y: 12 }, 'N'));
+  kompass.append(neu('path', { d: 'M0 -15 L5 3 L0 0 L-5 3 Z', transform: `rotate(${(Math.atan2(d.nord[0], -d.nord[1]) * 180) / Math.PI})` }),
+    neu('text', { y: 16 }, 'N'));
   svg.append(kompass);
   const beweglich = neu('g');
   schilder.append(beweglich);
@@ -110,7 +112,7 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     const blatt = $('blatt');
     const seitlich = blatt.offsetWidth < breite; // PC: Blatt rechts, Handy: Blatt unten
     const oben = $('k-oben').offsetHeight + 14 + mehr[0];
-    const unten = !blatt.hidden && !seitlich ? blatt.offsetHeight : $('k-info').offsetHeight + $('k-knoepfe').offsetHeight + 20 + mehr[1];
+    const unten = !blatt.hidden && !seitlich ? blatt.offsetHeight : $('k-info').offsetHeight + $('k-knoepfe').offsetHeight + 28 + mehr[1];
     const rechts = !blatt.hidden && seitlich ? blatt.offsetWidth : 0;
     const s = Math.max(0.2, Math.min((breite - rechts - 28) / (x1 - x0), (hoehe - oben - unten) / (y1 - y0), groesste));
     return { s, x: (x0 + x1) / 2 + rechts / 2 / s, y: (y0 + y1) / 2 + (unten - oben) / 2 / s };
@@ -156,27 +158,39 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     const [ox, oy] = aufBild([0, 0]);
     welt.setAttribute('transform', `translate(${ox.toFixed(2)} ${oy.toFixed(2)}) scale(${blick.s.toFixed(4)})`);
     svg.classList.toggle('fern', blick.s < 0.5);
-    const schmal = breite <= 370 ? 0.9 : 1; // dort ist auch die Schrift der Schilder kleiner
+    const marken = zeichneBewegliche();
+    const dreiecke = eingaenge.map((e) => { const [x, y] = aufBild(e.ort); return [x - 9, y - 10, x + 9, y + 7]; });
     const gezeigt = [];
     const belegt = [];
-    for (const { el, ort, art, platz, box, dx = 0, dy = 0 } of feste) {
+    for (const { el, ort, art, box, dx = 0, dy = 0 } of feste) {
       let [x, y] = aufBild(ort);
-      x += dx * schmal;
+      x += dx;
       y += dy;
-      if (art) { // gleiche Schilder nicht uebereinander, beim Vergroessern erscheinen alle
-        const verdeckt = gezeigt.some((q) => q.art === art && Math.abs(q.x - x) < platz && Math.abs(q.y - y) < 22);
-        el.classList.toggle('verdeckt', verdeckt);
-        if (!verdeckt) gezeigt.push({ art, x, y });
+      if (art && svg.classList.contains(`mit-${art}`)) {
+        // gleiche Schilder nicht uebereinander, beim Vergroessern erscheinen alle. Verschiedene ruecken nebeneinander
+        const doppelt = gezeigt.some((q) => q.art === art && Math.abs(q.x - x) < 30 && Math.abs(q.y - y) < 24);
+        el.classList.toggle('verdeckt', doppelt);
+        if (!doppelt) {
+          const flaeche = ([p, q]) => [x + p - 15, y + q - 12, x + p + 15, y + q + 12];
+          const fremd = [...gezeigt.map((q) => q.k), ...marken, ...dreiecke];
+          const platz = [[0, 0], [0, 24], [0, -24], [30, 0], [-30, 0], [30, 24], [-30, 24], [30, -24], [-30, -24], [0, 36], [0, -36], [40, 0], [-40, 0]];
+          const [p, q] = platz.reduce((b, c) => (summe(flaeche(c), fremd) < summe(flaeche(b), fremd) - 20 ? c : b));
+          const k = flaeche([p, q]);
+          gezeigt.push({ art, x, y, k });
+          belegt.push(k);
+          x += p;
+          y += q;
+        }
       }
       if (box) { // Bahnhoefe und Bus nur zeigen, wenn das ganze Schild frei liegt
-        const k = [x + box[0] * schmal, y + box[1], x + box[2] * schmal, y + box[3]];
+        const k = [x + box[0], y + box[1], x + box[2], y + box[3]];
         const frei = k[0] >= 0 && k[1] >= 0 && k[2] <= breite && k[3] <= hoehe && !knoepfe.some((q) => ueberdeckung(k, q));
         el.classList.toggle('verdeckt', !frei);
         if (frei && getComputedStyle(el).display !== 'none') belegt.push(k);
       }
       el.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
     }
-    beschrifte(belegt, zeichneBewegliche());
+    beschrifte(belegt, marken, dreiecke);
   }
 
   // Flaechen als [links, oben, rechts, unten] in Bildpunkten
@@ -197,15 +211,14 @@ export function baueKarte(d, { beiHalle, hallenName }) {
   };
 
   // Hallennummern und Eingangsnamen suchen sich einen Platz neben Marken, Laufweg und Knoepfen
-  function beschrifte(bahnhoefe, marken) {
+  function beschrifte(bahnhoefe, marken, dreiecke) {
     const wege = strecken.map(([a, b]) => [aufBild(a), aufBild(b)]);
     const belegt = [...bahnhoefe, ...marken];
     const flaechen = nummern.map((n) => rahmen(n.form.map(aufBild)));
-    const dreiecke = eingaenge.map((e) => { const [x, y] = aufBild(e.ort); return [x - 9, y - 10, x + 9, y + 7]; });
     nummern.forEach((n, nr) => {
       const form = n.form.map(aufBild);
       const [mx, my] = aufBild(n.mitte);
-      const gross = Math.min(44, Math.max(13, n.gross * blick.s));
+      const gross = Math.min(44, Math.max(14, n.gross * blick.s));
       const b = (n.zeichen * gross * 0.58) / 2;
       const h = gross * 0.4;
       const [x0, y0, x1, y1] = rahmen(form);
@@ -223,6 +236,8 @@ export function baueKarte(d, { beiHalle, hallenName }) {
         if (!bester || preis < bester.preis) bester = { preis, x, y, k };
       }
       n.el.setAttribute('transform', `translate(${bester.x.toFixed(1)} ${bester.y.toFixed(1)})`);
+      // am Bildrand abgeschnittene Nummern ganz weglassen
+      n.el.classList.toggle('verdeckt', bester.k[0] < -6 || bester.k[2] > breite + 6);
       n.el.style.fontSize = `${gross.toFixed(1)}px`;
       belegt.push(bester.k);
     });
@@ -244,19 +259,24 @@ export function baueKarte(d, { beiHalle, hallenName }) {
       e.text.classList.toggle('verdeckt', bester.zu);
       if (!bester.zu) belegt.push(bester.k);
     }
+    // Der Nordpfeil weicht, wenn an seiner Stelle etwas beschriftet ist
+    const unten = hoehe - $('k-info').offsetHeight;
+    kompass.classList.toggle('verdeckt', summe([10, unten - 68, 48, unten], belegt) > 0);
   }
 
   function zeichneBewegliche() {
+    const fokus = document.activeElement?.dataset?.nummern; // die Marken werden neu gebaut, der Fokus soll bleiben
     beweglich.replaceChildren();
     const marken = [];
     const klein = blick.s < 0.5 ? 0.8 : 1;
     for (const p of pfeile) {
       if (p.laenge * blick.s < 34) continue;
       const [x, y] = aufBild(p.ort);
-      beweglich.append(neu('path', { class: 'richtung', d: 'M-4 -5 L4 0 L-4 5', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.winkel.toFixed(0)})` }));
+      beweglich.append(neu('path', { class: 'richtung', d: 'M-1.5 -2.5 L1.5 0 L-1.5 2.5', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.winkel.toFixed(0)})` }));
     }
     // Stationen, die sich auf dem Bild ueberdecken, bekommen eine gemeinsame Marke
     const gruppen = [];
+    let getroffen = false;
     stationen.forEach((s) => {
       const [x, y] = aufBild(s.ort);
       const g = gruppen.find((q) => Math.hypot(q.x - x, q.y - y) < 27);
@@ -265,18 +285,22 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     for (const g of gruppen) {
       const text = g.nummern.length > 3 ? `${g.nummern[0]}, ${g.nummern[1]} …` : g.nummern.join(', ');
       const b = Math.max(28, text.length * 8.5 + 14);
-      const el = neu('g', { class: 'station-marke', role: 'img', 'aria-label': `Station ${g.nummern.join(', ')}`, transform: `translate(${g.x.toFixed(1)} ${g.y.toFixed(1)}) scale(${klein})` });
+      const aktiv = hervor && stationen.some((s) => g.nummern.includes(s.nr) && s.ort[0] === hervor[0] && s.ort[1] === hervor[1]);
+      getroffen ||= aktiv;
+      const el = neu('g', { class: `station-marke${aktiv ? ' aktiv' : ''}`, role: 'button', tabindex: 0, 'data-nummern': g.nummern.join(' '), 'aria-label': `Station ${g.nummern.join(', ')}`, transform: `translate(${g.x.toFixed(1)} ${g.y.toFixed(1)}) scale(${klein})` });
       const [w, h] = [(b / 2 + 2) * klein, 16 * klein];
       marken.push([g.x - w, g.y - h, g.x + w, g.y + h]);
-      el.append(neu('rect', { x: -b / 2, y: -14, width: b, height: 28, rx: 14 }), neu('text', { y: 0.5 }, text));
+      const f = 22 / klein; // Tippflaeche von 44 Bildpunkten
+      el.append(neu('rect', { class: 'tipp', x: -Math.max(f, b / 2), y: -f, width: 2 * Math.max(f, b / 2), height: 2 * f }), neu('rect', { x: -b / 2, y: -14, width: b, height: 28, rx: 14 }), neu('text', { y: 0.5 }, text));
       beweglich.append(el);
+      if (fokus === el.dataset.nummern) el.focus({ preventScroll: true });
     }
-    if (hervor) {
+    if (hervor && !getroffen) {
       const [x, y] = aufBild(hervor);
       const g = neu('g', { class: 'hervor', transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` });
-      g.append(neu('circle', { class: 'ring', r: 26 }), neu('path', { d: 'M0 0 C-5 -12 -15 -17 -15 -28 A15 15 0 1 1 15 -28 C15 -17 5 -12 0 0 Z' }), neu('circle', { class: 'loch', cy: -28, r: 6 }));
+      g.append(neu('path', { d: 'M0 0 C-5 -12 -15 -17 -15 -28 A15 15 0 1 1 15 -28 C15 -17 5 -12 0 0 Z' }), neu('circle', { class: 'loch', cy: -28, r: 6 }));
       beweglich.append(g);
-      marken.push([x - 27, y - 45, x + 27, y + 27]);
+      marken.push([x - 17, y - 45, x + 17, y + 2]);
     }
     return marken;
   }
@@ -318,8 +342,11 @@ export function baueKarte(d, { beiHalle, hallenName }) {
   svg.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse' && !svg.hasPointerCapture(ev.pointerId)) los(ev); });
   svg.addEventListener('click', (ev) => {
     if (gezogen) { gezogen = false; return; }
+    const m = ev.target.closest('.station-marke');
     const h = ev.target.closest('.halle');
-    if (h) beiHalle(h.dataset.halle);
+    if (m) beiStation(m.dataset.nummern.split(' ').map(Number));
+    else if (h) beiHalle(h.dataset.halle);
+    else beiLeer();
   });
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault();
@@ -327,6 +354,8 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     zoomeUm(Math.exp(-ev.deltaY * (ev.deltaMode ? 0.05 : 0.0022) * (ev.ctrlKey ? 4 : 1)), x, y);
   }, { passive: false });
   svg.addEventListener('keydown', (ev) => {
+    const m = ev.target.closest('.station-marke');
+    if (m && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); beiStation(m.dataset.nummern.split(' ').map(Number)); return; }
     const h = ev.target.closest('.halle');
     if (h && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); beiHalle(h.dataset.halle); return; }
     const schub = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[ev.key];
@@ -360,14 +389,18 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     ebenen[k] = !ebenen[k];
     b.setAttribute('aria-pressed', ebenen[k]);
     svg.classList.toggle(`mit-${k}`, ebenen[k]);
+    zeichne();
   });
   const hallenVon = (thema) => d.hallen.filter((h) => h.thema === thema).map((h) => h.label)
     .sort((a, b) => parseFloat(a) - parseFloat(b) || a.localeCompare(b)).join(', ');
-  $('legende').innerHTML = `<h2>Legende</h2><ul>${d.themen.map(([k, n]) => `<li><i class="t-${k}"></i><span><b>${n}</b><br>${hallenVon(k)}</span></li>`).join('')}
+  $('legende').innerHTML = `<ul>${d.themen.map(([k, n]) => `<li><i class="t-${k}"></i><span><b>${n}</b><br>${hallenVon(k)}</span></li>`).join('')}
     <li><i class="l-weg"></i><span><b>Laufweg</b><br>ungefähr, entlang benachbarter Hallen. Kein vermessener Fußweg.</span></li>
     <li><i class="l-eingang">▲</i><span><b>Eingang</b></span></li>
     <li><i class="l-bahn">U</i><span><b>U- oder S-Bahnhof</b><br>Meter vom nächsten Eingang, Luftlinie</span></li>
-    <li><i class="l-bahn l-bus">Bus</i><span><b>Shuttlebus</b><br>zum Parkplatz am Olympiastadion</span></li>
+    <li><i class="l-bahn l-bus">B</i><span><b>Shuttlebus</b><br>zum Parkplatz am Olympiastadion</span></li>
+    <li><i class="l-poi p-wc">WC</i><span><b>Toiletten</b></span></li>
+    <li><i class="l-poi p-essen"><svg viewBox="-12 -11 24 22" aria-hidden="true"><path d="${ESSEN}"/></svg></i><span><b>Essen und Trinken</b></span></li>
+    <li><i class="l-poi p-garderobe"><svg viewBox="-12 -11 24 22" aria-hidden="true"><path d="${BUEGEL}"/></svg></i><span><b>Garderobe</b></span></li>
     <li><i class="l-punkt">1</i><span><b>Gemerkte Punkte</b><br>in zeitlicher Reihenfolge</span></li></ul>
     <p>Halle 23a gehört zur Landwirtschaft. Der Pfeil „N“ zeigt nach Norden.</p>`;
 
@@ -376,11 +409,11 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     sichtbar() {
       const r = svg.getBoundingClientRect();
       if (!r.width) return;
-      knoepfe = [...document.querySelectorAll('#k-oben button, .k-knoepfe button, #k-info')].map((el) => {
+      knoepfe = [...document.querySelectorAll('#k-oben, .k-knoepfe, #k-info')].map((el) => {
         const q = el.getBoundingClientRect();
         return [q.left - r.left - 2, q.top - r.top - 2, q.right - r.left + 2, q.bottom - r.top + 2];
       });
-      kompass.setAttribute('transform', `translate(32 ${(r.height - $('k-info').offsetHeight - 38).toFixed(0)})`);
+      kompass.setAttribute('transform', `translate(28 ${(r.height - $('k-info').offsetHeight - 48).toFixed(0)})`);
       if ((r.width === breite && r.height === hoehe && blick && !unberuehrt)) { zeichne(); return; }
       const erstes = !blick || unberuehrt;
       breite = r.width;
@@ -404,6 +437,15 @@ export function baueKarte(d, { beiHalle, hallenName }) {
     },
     zurRoute() {
       if (this.streckenPunkte?.length) zeige(rahmen(this.streckenPunkte, 45), 2.2); else zeige(GELAENDE);
+    },
+    // Ort in den sichtbaren Teil schieben, falls Knoepfe oder Infozeile ihn verdecken
+    freiMachen(ort) {
+      if (!blick) return;
+      const [x, y] = aufBild(ort);
+      const unten = hoehe - $('k-info').offsetHeight - 110;
+      const dx = x - Math.min(breite - 40, Math.max(40, x));
+      const dy = y - Math.min(unten, Math.max(90, y));
+      if (dx || dy) setze({ s: blick.s, x: blick.x + dx / blick.s, y: blick.y + dy / blick.s }, true);
     },
     waehleHalle(id) { hallen.forEach((g, k) => g.classList.toggle('gewaehlt', k === id)); },
     fokusHalle(id) { hallen.get(id)?.focus({ preventScroll: true }); },

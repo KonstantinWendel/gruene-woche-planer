@@ -6,28 +6,38 @@
 <title>Grüne Woche 2027 · Tagesplaner</title>
 <meta name="description" content="Private, inoffizielle Planungshilfe für einen Besuch der Grünen Woche 2027 in Berlin.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0f3d36">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f3d36'/%3E%3Cpath d='M8 23C8 13 14 8 25 8c0 11-6 16-14 15' fill='%23c9d92b'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#00340d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 32 32'%3E%3Crect x='-4' y='-4' width='32' height='32' rx='8' fill='%2300340d'/%3E%3Cpath d='M6 20.5h12M12 20.5c1.4-2.6.8-4.8.2-7M12.2 13.5C11.5 9.5 8 7.5 3.8 8c.3 4.3 3.7 6.8 8.4 5.5zM12.6 11.5c0-4.3 2.6-7 7.6-7.2.3 4.7-2.6 7.3-7.6 7.2z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body data-ansicht="programm">
 <a class="sprung" href="#inhalt">Zum Inhalt springen</a>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-programm" viewBox="0 0 24 24"><path d="M4 6h3M4 12h3M4 18h3M11 6h9M11 12h9M11 18h9"/></symbol>
+  <symbol id="i-meintag" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15.5" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4M9 15l2.2 2.2 4-4"/></symbol>
+  <symbol id="i-karte" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.7v13L9 17.5l6 2.2 5.5-2.2v-13L15 6.7zM9 4.5v13M15 6.7v13"/></symbol>
+  <symbol id="i-infos" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.7"/><path d="M12 11v5.5M12 7.6v.1"/></symbol>
+  <symbol id="i-suche" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
+  <symbol id="i-merken" viewBox="0 0 24 24"><path d="M6.5 4h11v16.5L12 16.3l-5.5 4.2z"/></symbol>
+  <symbol id="i-runter" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
+  <symbol id="i-rechts" viewBox="0 0 24 24"><path d="M9.5 6 15.5 12 9.5 18"/></symbol>
+  <symbol id="i-zu" viewBox="0 0 24 24"><path d="M6 6 18 18M18 6 6 18"/></symbol>
+  <symbol id="i-gehen" viewBox="0 0 24 24"><circle cx="13" cy="4.3" r="1.6"/><path d="M14 21l-1.2-5.5L10.5 13l1.3-5-3.3 1.8-1 2.7M11.8 8l2.7 3 3 1M10.3 15 9 18l-2.5 3"/></symbol>
+  <symbol id="i-achtung" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3zM12 10v4.5M12 17v.1"/></symbol>
+</svg>
+
 <header class="kopf" id="kopf">
-  <div class="kopf-zeile">
-    <h1>Grüne Woche 2027 <span>· Tagesplaner</span></h1>
-    <nav class="bereiche" aria-label="Bereiche">
-      <button type="button" data-ansicht="programm">Programm</button>
-      <button type="button" data-ansicht="meintag">Mein Tag<span class="zahl" id="zahl-meintag" hidden></span></button>
-      <button type="button" data-ansicht="karte">Karte</button>
-      <button type="button" data-ansicht="infos">Infos</button>
-    </nav>
+  <div class="kopf-zeile" id="kopf-zeile">
+    <h1>Grüne Woche 2027 · Tagesplaner</h1>
   </div>
-  <div class="tagleiste" role="group" aria-label="Messetag wählen">
-    <button type="button" class="pfeil" id="tag-zurueck" aria-label="Vorheriger Tag"><span aria-hidden="true">‹</span></button>
-    <div class="tage" id="tage"></div>
-    <button type="button" class="pfeil" id="tag-vor" aria-label="Nächster Tag"><span aria-hidden="true">›</span></button>
-  </div>
+  <div class="tage" id="tage" role="group" aria-label="Messetag wählen"></div>
+  <nav class="bereiche" aria-label="Bereiche">
+    <button type="button" data-ansicht="programm"><svg class="i" aria-hidden="true"><use href="#i-programm"/></svg>Programm</button>
+    <button type="button" data-ansicht="meintag"><svg class="i" aria-hidden="true"><use href="#i-meintag"/></svg>Mein Tag<span class="zaehler" id="zahl-meintag" hidden></span></button>
+    <button type="button" data-ansicht="karte"><svg class="i" aria-hidden="true"><use href="#i-karte"/></svg>Karte</button>
+    <button type="button" data-ansicht="infos"><svg class="i" aria-hidden="true"><use href="#i-infos"/></svg>Infos</button>
+  </nav>
 </header>
 
 <div class="flaeche">
@@ -38,7 +48,7 @@
     <section id="v-infos" class="ansicht" aria-labelledby="infos-titel" hidden></section>
   </main>
   <section id="v-karte" aria-label="Hallenplan mit Laufwegen">
-    <div class="k-oben" id="k-oben"></div>
+    <div class="reiter" id="k-oben"></div>
     <svg id="plan" role="group" aria-label="Hallenplan. Halle auswählen, um ihr Programm zu sehen." tabindex="0"></svg>
     <div class="legende" id="legende" hidden></div>
     <div class="k-knoepfe" id="k-knoepfe">
@@ -51,38 +61,41 @@
   </section>
 </div>
 
-<div class="meldung" id="meldung" role="status" hidden></div>
+<div class="meldung" id="meldung" role="status" aria-live="polite"></div>
 
-<dialog id="willkommen" aria-labelledby="w-titel">
-  <h2 id="w-titel">Willkommen zur Grünen Woche</h2>
-  <p>So entsteht ein Plan für den Messebesuch:</p>
-  <ol class="schritte">
-    <li><b>Tag wählen</b> Oben in der Leiste stehen alle Messetage.</li>
-    <li><b>Punkte merken</b> Was gefällt, mit „Merken“ in den eigenen Plan übernehmen.</li>
-    <li><b>Karte ansehen</b> Die Karte zeigt, wo alles stattfindet und wie der Weg dorthin ist.</li>
-  </ol>
-  <form method="dialog"><button class="haupt">Los geht’s</button></form>
+<dialog id="filter" aria-labelledby="f-titel">
+  <div class="blatt-kopf"><h2 id="f-titel">Mehr Filter</h2><button type="button" data-tat="dialog-zu">Schließen</button></div>
+  <fieldset><legend>Art</legend><div class="wahl" id="f-arten"></div></fieldset>
+  <label for="f-halle">Halle</label>
+  <select id="f-halle"></select>
+  <label for="f-ab">Uhrzeit</label>
+  <select id="f-ab"></select>
+  <hr>
+  <label class="haken"><input type="checkbox" id="f-fach">Fach- und Schulprogramm zeigen</label>
+  <div class="dialog-fuss">
+    <button type="button" class="haupt" id="f-zeigen" data-tat="dialog-zu"></button>
+    <button type="button" data-tat="filter-weg">Zurücksetzen</button>
+  </div>
 </dialog>
 
 <dialog id="uebernehmen" aria-labelledby="u-titel">
   <h2 id="u-titel">Plan übernehmen?</h2>
   <p id="u-text"></p>
-  <div class="knoepfe senkrecht">
+  <div class="dialog-fuss">
     <button type="button" class="haupt" id="u-dazu">Plan übernehmen</button>
-    <button type="button" id="u-ersetzen">Eigenen Plan dadurch ersetzen</button>
+    <button type="button" id="u-ersetzen">Eigenen Plan ersetzen</button>
     <button type="button" id="u-nein">Nicht übernehmen</button>
   </div>
 </dialog>
 
 <dialog id="teilen" aria-labelledby="t-titel">
-  <h2 id="t-titel">Plan teilen</h2>
+  <div class="blatt-kopf"><h2 id="t-titel">Plan teilen</h2><button type="button" id="t-zu">Schließen</button></div>
   <p>Dieser Link enthält alle gemerkten Punkte. Auf einem anderen Handy oder PC geöffnet, lässt sich der Plan dort übernehmen.</p>
   <label for="t-link">Link zum Plan</label>
   <input id="t-link" readonly>
-  <div class="knoepfe senkrecht">
+  <div class="dialog-fuss">
     <button type="button" class="haupt" id="t-senden">Link verschicken</button>
     <button type="button" id="t-kopieren">Link kopieren</button>
-    <button type="button" id="t-zu">Schließen</button>
   </div>
   <p id="t-status" role="status"></p>
 </dialog>

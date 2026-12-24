@@ -8,9 +8,12 @@ const $ = (id) => document.getElementById(id);
 const TAGE = [15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
 const ANSICHTEN = ['programm', 'meintag', 'karte', 'infos'];
 const BREIT = matchMedia('(min-width: 1000px)');
+const RUHIG = matchMedia('(prefers-reduced-motion: reduce)');
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
-const datumLang = (t) => `${wochentag(t)}, ${t}. Januar`;
+const symbol = (name, klasse = '') => `<svg class="i ${klasse}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const datumLang = (t) => `${wochentag(t)}, ${t}.\u00a0Januar`;
+const datumKurz = (t) => `${wochentag(t).slice(0, 2)}\u00a0${t}.01.`;
 const schluss = (t) => (t === 22 ? 20 : 18);
 
 const TAGESHINWEISE = {
@@ -18,7 +21,7 @@ const TAGESHINWEISE = {
   16: ['Bundeshengstschau der Sportponys', 'Reiterstaffel der Bundespolizei', 'Gefährdete Nutztierrasse des Jahres im Vorführring (Halle 25)'],
   17: ['Bundeshengstschau der Sportponys', 'Reiterstaffel der Bundespolizei'],
   22: ['Heute bis 20 Uhr geöffnet', 'Reitturnier Hippologica, im Ticket enthalten'],
-  23: ['Reitturnier Hippologica, im Ticket enthalten', 'Heute fährt kein Shuttlebus vom Parkplatz am Olympiastadion'],
+  23: ['Heute fährt kein Shuttlebus vom Parkplatz am Olympiastadion', 'Reitturnier Hippologica, im Ticket enthalten'],
   24: ['Reitturnier Hippologica, im Ticket enthalten'],
 };
 
@@ -43,10 +46,12 @@ let karte;
 let nachK;
 let plan = {};
 let fremd = 0; // gemerkte Punkte, die es im Programm nicht mehr gibt
+// punkt: Kennung des gezeigten Programmpunkts, gruppe: mehrere Punkte an derselben Stelle der Karte
 const z = {
-  tag: 15, ansicht: 'programm', start: 'sued', halle: null, punkt: null, filterOffen: false,
-  filter: { arten: [], halle: '', suche: '', ab: '', fach: false },
+  tag: 15, ansicht: 'programm', start: 'sued', halle: null, punkt: null, gruppe: [], filter: null,
 };
+const leererFilter = () => ({ arten: [], halle: '', suche: '', ab: '', fach: false });
+z.filter = leererFilter();
 const rollen = {}; // Scrollstand je Ansicht
 
 const gemerkt = (tag = z.tag) => sortiere((plan[tag] || []).map((k) => nachK.get(k)).filter(Boolean));
@@ -69,6 +74,7 @@ function ladePlan() {
 
 function planGeaendert() {
   speicher.schreib('gw27-plan', plan);
+  z.gruppe = [];
   zeigeZahlen();
   zeigeMeinTag();
   karte.route(planHeute());
@@ -77,14 +83,20 @@ function planGeaendert() {
 
 const planHeute = () => tagesplan(netz, gemerkt(), z.start);
 
-function merke(k, an) {
-  const e = nachK.get(k);
-  const liste = plan[z.tag] || [];
-  plan[z.tag] = an ? [...new Set([...liste, k])] : liste.filter((x) => x !== k);
+function setzePunkt(k, an, tag = z.tag) {
+  const liste = (plan[tag] || []).filter((x) => x !== k);
+  plan[tag] = an ? [...liste, k] : liste;
   planGeaendert();
+  if (tag !== z.tag) return;
   document.querySelectorAll(`[data-merken="${CSS.escape(k)}"]`).forEach((b) => setzeMerkKnopf(b, an));
-  if (an) melde(`Gemerkt für ${wochentag(z.tag).slice(0, 2)}, ${z.tag}.01.`, 'Mein Tag ansehen', () => geheZu('meintag'));
-  else melde(`Entfernt: ${titelTeile(e)[1]}`, 'Rückgängig', () => merke(k, true));
+  document.querySelectorAll(`.punkt[data-k="${CSS.escape(k)}"]`).forEach((p) => p.classList.toggle('gemerkt', an));
+}
+
+function entferne(k) {
+  const { tag } = z;
+  setzePunkt(k, false);
+  $('meintag-titel').focus({ preventScroll: true });
+  melde(`Entfernt: ${titelTeile(nachK.get(k))[1]}`, 'Rückgängig', () => setzePunkt(k, true, tag));
 }
 
 // ------------------------------------------------------------ Adresse (#tag=...&ansicht=...)
@@ -116,7 +128,8 @@ function liesAdresse() {
 function geheZu(ansicht, { neu = true, oben = true } = {}) {
   rollen[z.ansicht] = scrollY;
   z.ansicht = ansicht;
-  $('meldung').hidden = true;
+  z.gruppe = [];
+  meldungWeg();
   if (ansicht !== 'karte' && !BREIT.matches) { z.halle = null; }
   if (neu) schreibeAdresse(true);
   zeigeAnsicht();
@@ -128,6 +141,7 @@ function waehleTag(tag) {
   if (!TAGE.includes(tag) || tag === z.tag) return;
   z.tag = tag;
   z.punkt = null;
+  z.gruppe = [];
   z.filter.halle = '';
   speicher.schreib('gw27-tag', tag);
   schreibeAdresse(false);
@@ -159,134 +173,189 @@ function zeigeAlles() {
 }
 
 function zeigeTage() {
-  $('tage').innerHTML = TAGE.map((t) => `
-    <button type="button" class="tag" data-tag="${t}"${t === z.tag ? ' aria-current="date"' : ''}>
-      <span class="wt" aria-hidden="true">${wochentag(t).slice(0, 2)}</span><b aria-hidden="true">${t}.01.</b>
-      <span class="nur-vorlesen">${datumLang(t)}</span><span class="abzeichen" hidden></span>
-    </button>`).join('');
-  zeigeZahlen();
   const leiste = $('tage');
+  if (!leiste.children.length) {
+    leiste.innerHTML = TAGE.map((t) => `<button type="button" class="tag" data-tag="${t}">
+      <span class="wt" aria-hidden="true">${wochentag(t).slice(0, 2)}</span><b aria-hidden="true">${t}</b>
+      <span class="nur-vorlesen">${datumLang(t)}</span><span class="zaehler" hidden></span></button>`).join('');
+  }
+  leiste.querySelectorAll('.tag').forEach((b) => {
+    if (Number(b.dataset.tag) === z.tag) b.setAttribute('aria-current', 'date'); else b.removeAttribute('aria-current');
+  });
+  zeigeZahlen();
   const an = leiste.querySelector('[aria-current]');
-  leiste.scrollLeft = an.offsetLeft - (leiste.clientWidth - an.offsetWidth) / 2;
-  $('tag-zurueck').disabled = z.tag === TAGE[0];
-  $('tag-vor').disabled = z.tag === TAGE.at(-1);
+  leiste.scrollTo({ left: an.offsetLeft - (leiste.clientWidth - an.offsetWidth) / 2, behavior: RUHIG.matches ? 'auto' : 'smooth' });
 }
 
 function zeigeZahlen() {
   document.querySelectorAll('.tag').forEach((b) => {
     const n = (plan[b.dataset.tag] || []).length;
-    const a = b.querySelector('.abzeichen');
+    const a = b.querySelector('.zaehler');
     a.hidden = !n;
     a.innerHTML = `${n}<span class="nur-vorlesen"> gemerkt</span>`;
   });
   const n = (plan[z.tag] || []).length;
   $('zahl-meintag').hidden = !n;
-  $('zahl-meintag').textContent = n;
+  $('zahl-meintag').innerHTML = `${n}<span class="nur-vorlesen"> gemerkt</span>`;
+  if ($('leiste')) {
+    $('leiste').hidden = !n;
+    $('leiste-text').textContent = n ? `${n === 1 ? '1 Punkt' : `${n} Punkte`} für ${datumKurz(z.tag)} gemerkt` : '';
+  }
 }
 
 // ------------------------------------------------------------ Bausteine
 
 // "Sachsen präsentiert | Titel" -> ["Sachsen präsentiert", "Titel"]
+// Nur fuer die Anzeige: gerade Anfuehrungszeichen aus den Daten werden typografisch
+const anfuehrung = (t) => t.replace(/"([^"]*)"/g, '„$1“');
 function titelTeile(e) {
   const m = /^(.{3,60}?präsentiert)\s*(?:\||:|I(?= ))\s*(.+)$/i.exec(e.titel);
-  return m ? [m[1], m[2]] : ['', e.titel];
+  return (m ? [m[1], m[2]] : ['', e.titel]).map(anfuehrung);
 }
 
-const zeitText = (e) => (e.bis ? `${e.von} bis ${e.bis} Uhr` : `ab ${e.von} Uhr`);
-const ortText = (e) => `<b>${esc(e.ort)}</b>${e.zusatz ? `, ${esc(e.zusatz)}` : ''}`;
-const merkText = (an) => (an ? '✓ Gemerkt' : 'Merken');
+const zeitText = (e) => (e.bis ? `${e.von} bis ${e.bis}\u00a0Uhr` : `ab ${e.von}\u00a0Uhr`);
+const ortText = (e) => `<b>${esc(e.ort).replace('Halle ', 'Halle&nbsp;')}</b>${e.zusatz ? ` · ${esc(e.zusatz)}` : ''}`;
+const uhr = (e) => `<p class="uhr"><b>${e.von}</b> ${e.bis ? `bis ${e.bis}` : 'Ende offen'}</p>`;
+const merkText = (an) => `${symbol('merken')}${an ? 'Gemerkt' : 'Merken'}`;
 function setzeMerkKnopf(b, an) {
-  b.textContent = merkText(an);
+  b.innerHTML = merkText(an);
   b.setAttribute('aria-pressed', an);
 }
-const merkKnopf = (e) => `<button type="button" class="merken" data-merken="${esc(e.k)}" aria-pressed="${istGemerkt(e)}" aria-describedby="t-${esc(e.k)}">${merkText(istGemerkt(e))}</button>`;
+const merkKnopf = (e, titelId = '') => `<button type="button" class="merken" data-merken="${esc(e.k)}" aria-pressed="${istGemerkt(e)}"${titelId ? ` aria-describedby="${titelId}"` : ''}>${merkText(istGemerkt(e))}</button>`;
 
-function abzeichen(e) {
+const KURZ = { musik: 'Musik', familie: 'Familie', tier: 'Tiere', buehne: 'Bühne' };
+const artName = (k) => KURZ[k] || daten.kategorien[k].name;
+const ARTEN = () => Object.keys(daten.kategorien).filter((k) => daten.kategorien[k].gruppe === 'art');
+function arten(e) {
   const hatShow = e.kat.some((k) => k === 'koch' || k === 'musik');
-  return e.kat.filter((k) => !(k === 'buehne' && hatShow))
-    .map((k) => `<li class="g-${daten.kategorien[k].gruppe}">${esc(daten.kategorien[k].name)}</li>`).join('');
+  return e.kat.filter((k) => !(k === 'buehne' && hatShow) && daten.kategorien[k].gruppe !== 'hinweis').map(artName).join(' · ');
+}
+function bedingung(e) {
+  const t = [e.kat.includes('anmeldung') && 'Anmeldung nötig', e.kat.includes('kosten') && 'kostet extra'].filter(Boolean).join(', ');
+  return t && `<p class="bedingung">${t[0].toUpperCase()}${t.slice(1)}</p>`;
 }
 
-function eintrag(e, extra = '') {
+// Inhalt einer Zeile. wo: eindeutiger Zusatz fuer die Kennungen. Ersatztexte aus den Daten (e.ersatz)
+// wiederholen nur Art und Veranstalter und entfallen deshalb
+function inhalt(e, wo, warnung = '') {
   const [rubrik, titel] = titelTeile(e);
-  const marken = abzeichen(e);
-  return `<article class="punkt" data-k="${esc(e.k)}">
-    <p class="zeit">${zeitText(e)}${e.bis ? '' : ' <small>(Ende im Messeprogramm unklar)</small>'}</p>
-    ${rubrik ? `<p class="rubrik">${esc(rubrik)}</p>` : ''}
-    <h4 id="t-${esc(e.k)}">${esc(titel)}</h4>
+  const id = `${wo}-${esc(e.k)}`;
+  return `<div class="eintrag">
+    <h4><button type="button" class="titel" id="t-${id}" data-klapp aria-expanded="false" aria-controls="m-${id}"><span>${esc(titel)}</span>${symbol('runter')}</button></h4>
     <p class="ort">${ortText(e)}</p>
-    <p class="text">${esc(e.text)}</p>
-    ${e.von_wem && !e.ersatz ? `<p class="wer">Veranstalter: ${esc(e.von_wem)}</p>` : ''}
-    ${marken ? `<ul class="marken" aria-label="Art">${marken}</ul>` : ''}
-    ${extra}
-    <div class="knoepfe">
-      ${merkKnopf(e)}
-      ${e.punkt ? `<button type="button" data-zeige="${esc(e.k)}">Auf Karte zeigen</button>` : ''}
-      <a href="${esc(originalLink(e))}" target="_blank" rel="noopener noreferrer">Im Messeprogramm ansehen<span class="nur-vorlesen"> (öffnet eine neue Seite)</span></a>
+    ${warnung}
+    ${e.ersatz ? '' : `<p class="kurz">${esc(anfuehrung(e.text))}</p>`}
+    ${bedingung(e)}
+    <div class="mehr" id="m-${id}" hidden>
+      ${rubrik ? `<p>${esc(rubrik)}</p>` : ''}
+      ${e.von_wem ? `<p>Veranstalter: ${esc(e.von_wem)}</p>` : ''}
+      ${e.bis ? '' : '<p>Das Ende steht nicht eindeutig im Messeprogramm.</p>'}
+      <div class="links">
+        ${e.punkt ? `<button type="button" data-zeige="${esc(e.k)}">Auf der Karte</button>` : ''}
+        <a href="${esc(originalLink(e))}" target="_blank" rel="noopener noreferrer">Im Messeprogramm<span class="nur-vorlesen"> ansehen (öffnet eine neue Seite)</span></a>
+      </div>
     </div>
-  </article>`;
+    <div class="fuss"><p class="arten">${esc(arten(e))}</p>${wo === 'm'
+      ? `<button type="button" data-entferne="${esc(e.k)}" aria-describedby="t-${id}">Entfernen</button>` : merkKnopf(e, `t-${id}`)}</div>
+  </div>`;
+}
+
+const eintrag = (e, wo = 'p') => `<article class="punkt${istGemerkt(e) ? ' gemerkt' : ''}" data-k="${esc(e.k)}">${uhr(e)}${inhalt(e, wo)}</article>`;
+
+function klappe(k) {
+  const b = k.querySelector('[data-klapp]');
+  const auf = b.getAttribute('aria-expanded') !== 'true';
+  b.setAttribute('aria-expanded', auf);
+  k.classList.toggle('offen', auf);
+  k.querySelector('.mehr').hidden = !auf;
 }
 
 // ------------------------------------------------------------ Programm
 
+function hinweise() {
+  const liste = TAGESHINWEISE[z.tag] || [];
+  if (liste.length < 2) return liste.map((h) => `<p class="unterzeile">${esc(h)}</p>`).join('');
+  return `<details class="besonders"><summary><span>${esc(liste[0])}</span><b></b></summary>
+    <ul>${liste.slice(1).map((h) => `<li>${esc(h)}</li>`).join('')}</ul></details>`;
+}
+
+// Einmal je Tag: Geruest mit Suche und Schnellfiltern. Zahlen und Liste kommen aus zeigeTreffer
 function zeigeProgramm() {
+  $('v-programm').innerHTML = `
+    <h2 id="programm-titel" tabindex="-1">${datumLang(z.tag)}</h2>
+    <p class="unterzeile">Geöffnet von 10 bis ${schluss(z.tag)}&nbsp;Uhr</p>
+    ${hinweise()}
+    ${speicher.lies('gw27-begruesst', false) ? '' : '<div class="einstieg"><p>Tag wählen, Punkte merken, auf der Karte ansehen.</p><button type="button" data-tat="einstieg-weg">Ausblenden</button></div>'}
+    <div role="search">
+      <div class="suche">${symbol('suche')}<label class="nur-vorlesen" for="f-suche">Programm durchsuchen</label>
+        <input id="f-suche" type="search" placeholder="Suchen, z. B. Wein" value="${esc(z.filter.suche)}" autocomplete="off" enterkeyhint="search"></div>
+      <div class="reiter" id="arten" role="group" aria-label="Art des Programms">
+        ${['', ...ARTEN()].map((k) => `<button type="button" data-art="${k}">${k ? esc(artName(k)) : 'Alle'} <small></small></button>`).join('')}
+      </div>
+      <div class="trefferzeile"><p id="f-zahl" role="status"></p>
+        <button type="button" id="f-auf" aria-haspopup="dialog">Mehr Filter</button></div>
+      <div class="aktiv" id="f-aktiv" hidden></div>
+    </div>
+    <div id="treffer"></div>
+    <div class="leiste" id="leiste" hidden><p id="leiste-text" role="status"></p><button type="button" data-gehe="meintag">Mein Tag</button></div>`;
+  zeigeTreffer();
+  zeigeZahlen();
+}
+
+const zahlText = (n) => (n === 1 ? '1 Programmpunkt' : `${n} Programmpunkte`);
+
+function zeigeTreffer() {
+  const f = z.filter;
+  const liste = filtere(daten, z.tag, f);
+  document.querySelectorAll('#arten button').forEach((b) => {
+    const { art } = b.dataset;
+    const n = filtere(daten, z.tag, { ...f, arten: art ? [art] : [] }).length;
+    const an = art ? f.arten.includes(art) : !f.arten.length;
+    b.setAttribute('aria-pressed', an);
+    b.querySelector('small').textContent = n;
+    b.hidden = !!art && !n && !an;
+  });
+  $('f-zahl').textContent = zahlText(liste.length);
+  $('f-zeigen').textContent = liste.length ? `${liste.length === 1 ? '1 Punkt' : `${liste.length} Punkte`} zeigen` : 'Schließen';
+  const marken = [
+    f.arten.length > 1 && ['arten', f.arten.map(artName).join(', ')],
+    f.halle && ['halle', hallenName(f.halle)],
+    f.ab && ['ab', `Ab ${f.ab}\u00a0Uhr`],
+    f.fach && ['fach', 'Mit Fachprogramm'],
+  ].filter(Boolean);
+  $('f-auf').textContent = marken.length ? `Mehr Filter (${marken.length})` : 'Mehr Filter';
+  $('f-aktiv').hidden = !marken.length;
+  $('f-aktiv').innerHTML = marken.map(([k, t]) => `<button type="button" data-ohne="${k}" aria-label="Filter entfernen: ${esc(t)}">${esc(t)}${symbol('zu')}</button>`).join('');
+  if (!liste.length) {
+    $('treffer').innerHTML = `<div class="leer"><h3>Nichts gefunden</h3><p>Zu dieser Auswahl gibt es am ${datumLang(z.tag)} keinen Programmpunkt.</p>
+      <button type="button" class="haupt" data-tat="filter-weg">Filter zurücksetzen</button></div>`;
+    return;
+  }
+  const stunden = new Map();
+  for (const e of liste) {
+    const s = Number(e.von.slice(0, 2));
+    if (!stunden.has(s)) stunden.set(s, []);
+    stunden.get(s).push(e);
+  }
+  $('treffer').innerHTML = [...stunden].map(([s, punkte]) => `<section><h3 class="stunde">Ab ${s}&nbsp;Uhr</h3>${punkte.map((e) => eintrag(e)).join('')}</section>`).join('');
+}
+
+// Auswahl im Blatt "Mehr Filter" passend zum Tag
+function fuelleFilter() {
+  const f = z.filter;
   const hallen = new Map();
-  for (const e of punkteAmTag(daten, z.tag)) if (e.halle && (z.filter.fach || !istFach(e, daten.kategorien))) hallen.set(e.halle, (hallen.get(e.halle) || 0) + 1);
-  if (z.filter.halle && !hallen.has(z.filter.halle)) hallen.set(z.filter.halle, 0);
+  for (const e of punkteAmTag(daten, z.tag)) if (e.halle && (f.fach || !istFach(e, daten.kategorien))) hallen.set(e.halle, (hallen.get(e.halle) || 0) + 1);
+  if (f.halle && !hallen.has(f.halle)) hallen.set(f.halle, 0);
   const heute = new Date();
   const istHeute = heute.getFullYear() === 2027 && heute.getMonth() === 0 && heute.getDate() === z.tag;
   const jetzt = `${String(heute.getHours()).padStart(2, '0')}:${String(heute.getMinutes()).padStart(2, '0')}`;
   const zeiten = Array.from({ length: schluss(z.tag) - 10 }, (_, i) => `${10 + i}:00`).slice(1);
-  const f = z.filter;
-  const arten = Object.entries(daten.kategorien).filter(([, k]) => k.gruppe === 'art');
   const wahl = (wert, text, an) => `<option value="${esc(wert)}"${an ? ' selected' : ''}>${esc(text)}</option>`;
-  const hinweise = TAGESHINWEISE[z.tag] || [];
-
-  $('v-programm').innerHTML = `
-    <h2 id="programm-titel">${datumLang(z.tag)}</h2>
-    <p class="oeffnung">Geöffnet von 10 bis ${schluss(z.tag)} Uhr</p>
-    ${hinweise.length ? `<ul class="tageshinweise">${hinweise.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
-    <div class="filter" role="search">
-      <label class="nur-vorlesen" for="f-suche">Programm durchsuchen</label>
-      <div class="suchzeile">
-        <input id="f-suche" type="search" placeholder="Suchen, z. B. Wein" value="${esc(f.suche)}" autocomplete="off" enterkeyhint="search">
-        <button type="button" id="f-auf" aria-expanded="${z.filterOffen}" aria-controls="f-feld">Filter</button>
-      </div>
-      <div id="f-feld"${z.filterOffen ? '' : ' hidden'}>
-        <fieldset><legend>Was interessiert?</legend><div class="chips">
-          ${arten.map(([k, a]) => `<label class="chip"><input type="checkbox" name="art" value="${k}"${f.arten.includes(k) ? ' checked' : ''}><span>${esc(a.name)}</span></label>`).join('')}
-        </div></fieldset>
-        <div class="paar">
-          <label>Halle<select id="f-halle">${wahl('', 'Alle Hallen', !f.halle)}${karteDaten.hallen.filter((h) => hallen.has(h.id))
-            .sort((a, b) => parseFloat(a.label) - parseFloat(b.label) || a.label.localeCompare(b.label)).map((h) => wahl(h.id, `${hallenName(h.id)} (${hallen.get(h.id)})`, h.id === f.halle)).join('')}</select></label>
-          <label>Uhrzeit<select id="f-ab">${wahl('', 'Ganzer Tag', !f.ab)}${istHeute ? wahl(jetzt, 'Ab jetzt', f.ab && !zeiten.includes(f.ab)) : ''}${zeiten.map((t) => wahl(t, `Ab ${t} Uhr`, t === f.ab)).join('')}</select></label>
-        </div>
-        <label class="schalter"><input type="checkbox" id="f-fach"${f.fach ? ' checked' : ''}><span>Auch Fach- und Schulprogramm zeigen</span></label>
-      </div>
-    </div>
-    <div id="treffer"></div>`;
-  zeigeTreffer();
-}
-
-const filterAktiv = () => z.filter.arten.length + !!z.filter.halle + !!z.filter.ab;
-
-function zeigeTreffer() {
-  const liste = filtere(daten, z.tag, z.filter);
-  const n = filterAktiv();
-  $('f-auf').textContent = n ? `Filter (${n})` : 'Filter';
-  const zurueck = n || z.filter.suche ? '<button type="button" data-tat="filter-weg">Filter zurücksetzen</button>' : '';
-  if (!liste.length) {
-    $('treffer').innerHTML = `<div class="leer" role="status"><h3>Nichts gefunden</h3><p>Zu dieser Auswahl gibt es am ${datumLang(z.tag)} keinen Programmpunkt.</p>${zurueck}</div>`;
-    return;
-  }
-  let stunde = '';
-  let html = `<div class="trefferzeile"><p role="status">${liste.length === 1 ? '1 Programmpunkt' : `${liste.length} Programmpunkte`}</p>${zurueck}</div>`;
-  for (const e of liste) {
-    const s = Number(e.von.slice(0, 2));
-    if (s !== stunde) { html += `<h3 class="stunde">Ab ${s} Uhr</h3>`; stunde = s; }
-    html += eintrag(e);
-  }
-  $('treffer').innerHTML = html;
+  $('f-halle').innerHTML = wahl('', 'Alle Hallen', !f.halle) + karteDaten.hallen.filter((h) => hallen.has(h.id))
+    .sort((a, b) => parseFloat(a.label) - parseFloat(b.label) || a.label.localeCompare(b.label)).map((h) => wahl(h.id, `${hallenName(h.id)} (${hallen.get(h.id)})`, h.id === f.halle)).join('');
+  $('f-ab').innerHTML = wahl('', 'Ganzer Tag', !f.ab) + (istHeute ? wahl(jetzt, 'Ab jetzt', f.ab && !zeiten.includes(f.ab)) : '') + zeiten.map((t) => wahl(t, `Ab ${t} Uhr`, t === f.ab)).join('');
+  $('f-fach').checked = f.fach;
+  $('f-arten').innerHTML = ARTEN().map((k) => `<label class="haken"><input type="checkbox" name="art" value="${k}"${f.arten.includes(k) ? ' checked' : ''}>${esc(artName(k))}</label>`).join('');
 }
 
 // ------------------------------------------------------------ Mein Tag
@@ -299,6 +368,24 @@ const wegText = (s) => {
   const nurHallen = ueber.length && ueber.every((n) => /^\d/.test(n));
   const mit = (id, bei, sonst) => `${/^Halle/.test(hallenName(id)) ? bei : sonst} ${hallenName(id)}`;
   return `${mit(r[0], 'Von', 'Vom')} ${mit(r.at(-1), 'nach', 'zum')}${ueber.length ? `: über ${nurHallen ? `Halle ${ueber.join(', ')}` : ueber.join(', ')}` : ''}. Etwa ${rundeMeter(s.weg.meter)} m, rund ${s.minuten} ${s.minuten === 1 ? 'Minute' : 'Minuten'}.`;
+};
+
+// Kurzfassung fuer die Zeitachse, der ganze Satz steht im Ausdruck
+function wegKurz(s) {
+  if (!s.weg) return '';
+  const r = s.weg.raeume;
+  const meter = `etwa ${rundeMeter(s.weg.meter)}\u00a0m`;
+  if (r.length === 1) return s.weg.meter < 15 ? 'Am selben Ort' : `In derselben Halle · ${meter}`;
+  const ueber = r.slice(1, -1).map((id) => netz.namen.get(id));
+  return `${s.minuten}\u00a0Min. · ${meter}${ueber.length ? ` · über ${ueber.every((n) => /^\d/.test(n)) ? 'Halle\u00a0' : ''}${ueber.join(', ')}` : ''}`;
+}
+
+const luftText = (s) => {
+  if (s.status === 'offen') return 'Zeit frei einteilbar';
+  if (s.status !== 'gut') return '';
+  if (!s.luft) return 'Es geht direkt weiter';
+  const std = Math.floor(s.luft / 60);
+  return `${std ? `${std} Std.${s.luft % 60 ? ` ${s.luft % 60} Min.` : ''}` : `${s.luft} Min.`} Zeit dazwischen`;
 };
 
 function zeitUrteil(s) {
@@ -315,29 +402,35 @@ function zeigeMeinTag() {
   const t = planHeute();
   const andere = TAGE.filter((x) => x !== z.tag && plan[x]?.length);
   const paare = ueberschneidungen(gemerkt());
-  const hinweisSpeicher = speicher.geht ? '' : '<p class="hinweis warn">Dieser Browser speichert den Plan nicht dauerhaft. Tipp: Mit „Plan teilen“ den Link sichern.</p>';
+  const hinweisSpeicher = speicher.geht ? '' : '<p class="hinweis warn">Dieser Browser speichert den Plan nicht dauerhaft. Mit „Plan teilen“ lässt sich der Link sichern.</p>';
   const hinweisFremd = fremd ? `<p class="hinweis">${fremd === 1 ? 'Ein gemerkter Punkt steht' : `${fremd} gemerkte Punkte stehen`} nicht mehr im Messeprogramm und ${fremd === 1 ? 'wurde' : 'wurden'} entfernt.</p>` : '';
   const teilen = '<button type="button" data-tat="teilen">Plan teilen</button>';
-  let html = `<h2 id="meintag-titel">Mein Tag</h2><p class="oeffnung">${datumLang(z.tag)}, geöffnet von 10 bis ${schluss(z.tag)} Uhr</p>${hinweisSpeicher}${hinweisFremd}`;
-  if (!t.schritte.length) {
-    html += `<div class="leer"><h3>Für diesen Tag ist noch nichts gemerkt</h3><p>Im Programm bei jedem Punkt, der gefällt, auf „Merken“ tippen. Er erscheint dann hier in der richtigen Reihenfolge.</p>
-      <button type="button" class="haupt" data-gehe="programm">Programm ansehen</button></div>`;
+  const n = t.schritte.length;
+  let html = `<h2 id="meintag-titel" tabindex="-1">Mein Tag</h2><p class="unterzeile">${datumLang(z.tag)}${n ? `<br>${n === 1 ? '1 Punkt' : `${n} Punkte`}${t.meter ? `, Laufweg etwa ${rundeMeter(t.meter)}&nbsp;m` : ''}` : ''}</p>${hinweisSpeicher}${hinweisFremd}`;
+  if (!n) {
+    html += `<div class="leer"><h3>Noch nichts gemerkt</h3><p>Im Programm bei einem Punkt auf „Merken“ tippen. Er steht dann hier, mit Uhrzeit und Laufweg.</p>
+      <button type="button" class="haupt" data-gehe="programm">Zum Programm</button></div>`;
   } else {
-    html += `<div class="knoepfe plan-knoepfe"><button type="button" class="haupt" data-tat="route">Auf der Karte ansehen</button><button type="button" data-tat="drucken">Drucken</button>${teilen}</div>`;
-    if (paare.length) {
-      html += `<div class="hinweis warn"><b>${paare.length === 1 ? 'Zwei Punkte überschneiden sich' : 'Einige Punkte überschneiden sich'}:</b><ul>${paare.map(([a, b]) => `<li>${a.von} Uhr „${esc(titelTeile(a)[1])}“ und ${b.von} Uhr „${esc(titelTeile(b)[1])}“</li>`).join('')}</ul></div>`;
-    }
-    html += `<label class="startwahl">Start der Runde<select id="start">${startWahl()}</select></label><ol class="ablauf">`;
-    t.schritte.forEach((s, i) => {
-      const [art, urteil] = zeitUrteil(s);
-      const w = wegText(s) || (i || !s.e.punkt ? 'Für diesen Weg fehlt ein genauer Ort.' : '');
-      html += `<li><div class="weg ${art}"><p>${esc(w)}</p>${urteil ? `<p class="urteil">${esc(urteil)}</p>` : ''}</div>
-        <div class="station"><span class="nr" aria-label="Station ${i + 1}">${i + 1}</span>${eintrag(s.e, istLang(s.e) ? `<p class="lang">Längeres Angebot, läuft bis ${s.e.bis} Uhr.</p>` : '')}</div></li>`;
+    html += `<div class="aktionen"><button type="button" class="haupt" data-tat="route">Auf der Karte</button><button type="button" data-tat="drucken">Drucken</button>${teilen}</div>`;
+    const warnung = t.schritte.map((s) => {
+      const vor = paare.filter(([, b]) => b === s.e).map(([a]) => a);
+      if (vor.length) return vor.map((a) => (a.von === s.e.von ? `Beginnt zur selben Zeit wie „${titelTeile(a)[1]}“.` : `Beginnt, bevor „${titelTeile(a)[1]}“ um ${a.bis}\u00a0Uhr endet.`)).join(' ');
+      return s.status === 'knapp' ? zeitUrteil(s)[1] : '';
     });
-    html += `</ol>${t.meter ? `<p class="klein">Laufweg insgesamt etwa ${rundeMeter(t.meter)} m. Alle Wege sind ungefähr und entlang benachbarter Hallen berechnet, bei gemütlichem Tempo (etwa 3 km/h).</p>` : ''}`;
+    if (paare.length) {
+      const erste = t.schritte.findIndex((s) => paare.some(([, b]) => b === s.e));
+      html += `<button type="button" class="warnzeile" data-hin="${erste + 1}">${symbol('achtung')}${paare.length === 1 ? 'Zwei Punkte überschneiden sich' : 'Einige Punkte überschneiden sich'}</button>`;
+    }
+    html += `<ol class="ablauf"><li class="startpunkt"><label for="start">Start</label><div><select id="start">${startWahl()}</select></div></li>`;
+    t.schritte.forEach((s, i) => {
+      const luft = luftText(s);
+      html += `<li class="weg">${symbol('gehen')}<div><p><span class="nur-vorlesen">Laufweg: </span>${wegKurz(s) || 'Für diesen Weg fehlt ein genauer Ort.'}</p>${luft ? `<p>${luft}</p>` : ''}</div></li>
+        <li class="station" id="station-${i + 1}">${uhr(s.e)}<span class="nr"><span class="nur-vorlesen">Station </span>${i + 1}</span>${inhalt(s.e, 'm', warnung[i] ? `<p class="achtung">${symbol('achtung')}<span>${esc(warnung[i])}</span></p>` : '')}</li>`;
+    });
+    html += `</ol>${t.meter ? '<p class="klein">Die Laufwege sind ungefähr, entlang benachbarter Hallen und bei gemütlichem Tempo (etwa 3&nbsp;km/h).</p>' : ''}`;
   }
   if (andere.length) {
-    html += `<h3>Weitere geplante Tage</h3><div class="knoepfe">${andere.map((x) => `<button type="button" data-tag="${x}">${wochentag(x)}, ${x}.01. (${plan[x].length})</button>`).join('')}${t.schritte.length ? '' : teilen}</div>`;
+    html += `<h3 class="weitere">Weitere geplante Tage</h3><div class="links">${andere.map((x) => `<button type="button" data-tag="${x}">${datumKurz(x)} (${plan[x].length})</button>`).join('')}${n ? '' : teilen}</div>`;
   }
   $('v-meintag').innerHTML = html;
 }
@@ -364,15 +457,10 @@ const standText = () => {
 
 // ------------------------------------------------------------ Karte: Hallen-Blatt und Infozeile
 
-function kleinerEintrag(e) {
-  return `<li><p class="zeit">${zeitText(e)}</p><p class="name" id="t-${esc(e.k)}-b">${esc(titelTeile(e)[1])}</p>
-    <p class="ort">${ortText(e)}</p><div class="knoepfe">${merkKnopf(e).replace(/aria-describedby="[^"]*"/, `aria-describedby="t-${esc(e.k)}-b"`)}<button type="button" data-lies="${esc(e.k)}">Beschreibung</button></div>
-    <p class="text" hidden>${esc(e.text)}</p></li>`;
-}
-
 function zeigeBlatt() {
   const blatt = $('blatt');
   karte.waehleHalle(z.halle);
+  blatt.style.transform = '';
   if (!z.halle) { blatt.hidden = true; blatt.innerHTML = ''; return; }
   const h = karteDaten.hallen.find((x) => x.id === z.halle);
   const alle = punkteAmTag(daten, z.tag).filter((e) => e.halle === h.id);
@@ -380,16 +468,16 @@ function zeigeBlatt() {
   const frei = alle.filter((e) => !fach.includes(e));
   blatt.innerHTML = `<div class="blatt-kopf"><div><h2 id="blatt-titel" tabindex="-1">${esc(hallenName(h.id))}</h2><p>${esc(h.info)}</p></div>
       <button type="button" data-tat="blatt-zu">Schließen</button></div>
-    <div class="blatt-inhalt"><h3>${datumLang(z.tag)}</h3>
-    ${frei.length ? `<ul>${frei.map(kleinerEintrag).join('')}</ul>` : `<p>An diesem Tag stehen für diese Halle keine ${fach.length ? 'allgemeinen ' : ''}Programmpunkte im Kalender.${h.thema === 'sonst' ? '' : ' Die Stände können trotzdem besucht werden.'}</p>`}
-    ${fach.length ? `<h3>Fach- und Schulprogramm</h3><ul>${fach.map(kleinerEintrag).join('')}</ul>` : ''}</div>`;
+    <div class="blatt-inhalt"><h3 class="stunde">${datumLang(z.tag)}</h3>
+    ${frei.length ? frei.map((e) => eintrag(e, 'h')).join('') : `<p>An diesem Tag stehen für diese Halle keine ${fach.length ? 'allgemeinen ' : ''}Programmpunkte im Kalender.${h.thema === 'sonst' ? '' : ' Die Stände können trotzdem besucht werden.'}</p>`}
+    ${fach.length ? `<h3 class="stunde">Fach- und Schulprogramm</h3>${fach.map((e) => eintrag(e, 'h')).join('')}` : ''}</div>`;
   blatt.hidden = false;
-  blatt.scrollTop = 0;
 }
 
 function oeffneHalle(id) {
   z.halle = id;
   z.punkt = null;
+  z.gruppe = [];
   schreibeAdresse(false);
   zeigeBlatt();
   karte.hebeHervor(null);
@@ -410,6 +498,7 @@ function schliesseBlatt() {
 function zeigeAufKarte(k) {
   z.punkt = k;
   z.halle = null;
+  z.gruppe = [];
   if (BREIT.matches) { schreibeAdresse(false); zeigeAnsicht(); } else geheZu('karte');
   karte.zuPunkt(nachK.get(k));
 }
@@ -421,18 +510,40 @@ function zeigeHalleAufKarte(id) {
   karte.zuHalle(id);
 }
 
+// Nummer auf der Karte angetippt. Liegen mehrere Punkte an einer Stelle, kommt erst eine Auswahl
+function zeigeStation(nummern) {
+  const schritte = planHeute().schritte;
+  const punkte = nummern.map((n) => schritte[n - 1].e.k);
+  z.halle = null;
+  z.gruppe = punkte.length > 1 ? punkte : [];
+  z.punkt = punkte.length > 1 ? null : punkte[0];
+  rollen.woher = null;
+  schreibeAdresse(false);
+  zeigeBlatt();
+  zeigeKartenInfo();
+  karte.hebeHervor(nachK.get(punkte[0]));
+  karte.freiMachen(nachK.get(punkte[0]).punkt);
+}
+
 function zeigeKartenInfo() {
   const e = z.punkt && nachK.get(z.punkt);
+  const t = planHeute();
+  const nummer = (k) => t.schritte.findIndex((s) => s.e.k === k) + 1;
   if (e) {
-    $('k-info').innerHTML = `<p><b>${e.von} Uhr: ${esc(titelTeile(e)[1])}</b><br>${ortText(e)}${e.genau === 1 ? ' <small>(Punkt auf der Karte ungefähr)</small>' : ''}</p>
-      <div class="knoepfe">${merkKnopf(e).replace(/ aria-describedby="[^"]*"/, '')}<button type="button" data-tat="punkt-weg">${BREIT.matches ? 'Schließen' : 'Zurück'}</button></div>`;
+    const nr = nummer(e.k);
+    const zurueck = rollen.woher && !BREIT.matches;
+    $('k-info').innerHTML = `<div class="k-punkt"><div>${uhr(e)}${nr ? `<span class="nr"><span class="nur-vorlesen">Station </span>${nr}</span>` : ''}</div>
+      <div><h3>${esc(titelTeile(e)[1])}</h3><p class="ort">${ortText(e)}${e.genau === 1 ? ' (Stelle ungefähr)' : ''}</p>
+      <div class="links">${merkKnopf(e)}<button type="button" data-tat="punkt-weg">${zurueck ? 'Zurück' : 'Schließen'}</button></div></div></div>`;
     return;
   }
-  const t = planHeute();
-  const mitOrt = t.schritte.filter((s) => s.e.punkt).length;
-  $('k-info').innerHTML = mitOrt
-    ? `<p><b>Mein Tag, ${wochentag(z.tag).slice(0, 2)} ${z.tag}.01.:</b> ${mitOrt === 1 ? '1 Punkt' : `${mitOrt} Punkte`}, Weg etwa ${rundeMeter(t.meter)} m <small>(ungefähr<span class="nur-breit">, entlang benachbarter Hallen</span>)</small></p>`
-    : `<p><b>${datumLang(z.tag)}</b><br>Eine Halle antippen zeigt, was dort stattfindet.</p>`;
+  if (z.gruppe.length) {
+    $('k-info').innerHTML = `<div class="k-liste">${z.gruppe.map((k) => `<button type="button" class="k-zeile" data-station="${nummer(k)}"><span class="nr">${nummer(k)}</span><span>${esc(titelTeile(nachK.get(k))[1])}<small>${zeitText(nachK.get(k))}</small></span>${symbol('rechts')}</button>`).join('')}</div>`;
+    return;
+  }
+  $('k-info').innerHTML = t.schritte.length
+    ? `<button type="button" class="k-zeile" data-gehe="meintag"><span>Mein Tag, ${datumKurz(z.tag)}<small>${t.schritte.length === 1 ? '1 Punkt' : `${t.schritte.length} Punkte`}, Laufweg etwa ${rundeMeter(t.meter)}&nbsp;m</small></span>${symbol('rechts')}</button>`
+    : '<p>Halle antippen: Programm der Halle</p>';
 }
 
 // ------------------------------------------------------------ Infos
@@ -456,56 +567,83 @@ function zeigeInfos() {
     ['22', 'Halle 22b', 'Bayern'],
     ['23', 'Halle 23b', 'Sachsen-Anhalt'],
   ];
-  const zeige = (id, was) => `<button type="button" data-halle="${id}" aria-label="${esc(was)} auf Karte zeigen">Auf Karte zeigen</button>`;
+  const liste = (zeilen) => `<ul class="tafel">${zeilen.map(([id, halle, titel, text]) => `<li><button type="button" data-halle="${id}"><b>${halle.replace(' ', '&nbsp;')}</b>
+    <span>${titel ? `<b>${titel}</b>` : ''}<span>${text}</span></span><span class="zeig">Auf der Karte</span></button></li>`).join('')}</ul>`;
+  const tafel = (zeilen) => `<dl class="tafel">${zeilen.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
   $('v-infos').innerHTML = `
     <h2 id="infos-titel">Infos zum Besuch</h2>
     <h3>Öffnungszeiten</h3>
-    <p>Freitag, 15. Januar bis Sonntag, 24. Januar 2027, täglich von <b>10 bis 18 Uhr</b>.<br>Am Freitag, 22. Januar, von <b>10 bis 20 Uhr</b>.</p>
+    ${tafel([['15. bis 24.&nbsp;Januar', '10 bis 18&nbsp;Uhr'], ['Freitag, 22.&nbsp;Januar', '10 bis 20&nbsp;Uhr']])}
     <h3>Eingänge und Bahnhöfe</h3>
-    <dl class="tafel">
-      <div><dt>Eingang Süd</dt><dd>Hallen 1 bis 6. S-Bahn: Messe Süd. Mit Garderobe.</dd></div>
-      <div><dt>Eingang Nord</dt><dd>Halle 19. U-Bahn: Theodor-Heuss-Platz oder Kaiserdamm. S-Bahn: Messe Nord.</dd></div>
-      <div><dt>Eingang Halle 27</dt><dd>S-Bahn: Messe Süd.</dd></div>
-      <div><dt>Eingang Halle 7</dt><dd>S-Bahn: Messe Süd.</dd></div>
-    </dl>
+    ${tafel([['Eingang Süd', 'Hallen 1 bis 6, mit Garderobe. S-Bahn Messe Süd'], ['Eingang Nord', 'Halle 19. U-Bahn Theodor-Heuss-Platz oder Kaiserdamm, S-Bahn Messe Nord'],
+    ['Eingang Halle 27', 'S-Bahn Messe Süd'], ['Eingang Halle 7', 'S-Bahn Messe Süd']])}
     <h3>Mit dem Auto</h3>
-    <p>Kostenlose Parkplätze gibt es am Olympiastadion. Von dort fährt ein kostenloser Shuttlebus zum Eingang Süd. <b>Am Samstag, 23. Januar, fährt kein Shuttlebus.</b></p>
+    ${tafel([['Parken', 'Kostenlos am Olympiastadion'], ['Shuttlebus', 'Kostenlos vom Parkplatz zum Eingang Süd'], ['Samstag, 23.&nbsp;Januar', 'Kein Shuttlebus']])}
     <h3>Besondere Tage</h3>
-    <dl class="tafel">
-      <div><dt>15. bis 17. Januar</dt><dd>Bundeshengstschau der Sportponys</dd></div>
-      <div><dt>Erstes Wochenende</dt><dd>Reiterstaffel der Bundespolizei</dd></div>
-      <div><dt>Samstag, 16. Januar</dt><dd>Gefährdete Nutztierrasse des Jahres im Vorführring (Halle 25)</dd></div>
-      <div><dt>Freitag, 22. Januar</dt><dd>Bis 20 Uhr geöffnet</dd></div>
-      <div><dt>22. bis 24. Januar</dt><dd>Reitturnier Hippologica, im Ticket enthalten</dd></div>
-    </dl>
+    ${tafel([['15. bis 17.&nbsp;Januar', 'Bundeshengstschau der Sportponys'], ['Erstes Wochenende', 'Reiterstaffel der Bundespolizei'],
+    ['Samstag, 16.&nbsp;Januar', 'Gefährdete Nutztierrasse des Jahres im Vorführring (Halle&nbsp;25)'], ['22. bis 24.&nbsp;Januar', 'Reitturnier Hippologica, im Ticket enthalten']])}
     <h3>Tipps für den Rundgang</h3>
-    <ul class="tipps">${tipps.map(([id, n, h, t]) => `<li><p><b>${n}</b> (${h})<br>${t}</p>${zeige(id, n)}</li>`).join('')}</ul>
+    ${liste(tipps.map(([id, n, h, t]) => [id, h, n, t]))}
     <h3>Deutsche Regionen</h3>
-    <ul class="tipps">${laender.map(([id, h, t]) => `<li><p><b>${h}</b><br>${t}</p>${zeige(id, h)}</li>`).join('')}</ul>
+    ${liste(laender.map(([id, h, t]) => [id, h, '', t]))}
     <h3>World Tour</h3>
-    <p>Spezialitäten aus aller Welt, am besten in dieser Reihenfolge: Hallen 18, 11, 10, 8, 7 und 4.</p>
-    <div class="knoepfe">${['18', '11', '10', '8', '7b', '4'].map((id) => `<button type="button" data-halle="${id}">${hallenName(id)} zeigen</button>`).join('')}</div>
+    <p>Spezialitäten aus aller Welt, am besten in dieser Reihenfolge:</p>
+    <div class="links">${['18', '11', '10', '8', '7b', '4'].map((id) => `<button type="button" data-halle="${id}" aria-label="${hallenName(id)} auf der Karte">${hallenName(id)}</button>`).join('')}</div>
+    <h3>Bedienung</h3>
+    ${tafel([['Tag wählen', 'Oben im Kalenderstreifen'], ['Punkte merken', 'Mit „Merken“ im Programm. Sie stehen dann in „Mein Tag“'], ['Karte ansehen', 'Zeigt den Weg von Punkt zu Punkt. Eine Halle antippen zeigt ihr Programm']])}
     <h3>Über diese Seite</h3>
-    <p>Private, inoffizielle Planungshilfe. Das Programm wird von der Messe laufend ergänzt, maßgeblich ist <a href="https://www.gruenewoche.de/de/events/programm" target="_blank" rel="noopener noreferrer">gruenewoche.de/de/events/programm</a>.</p>
+    <div class="absatz"><p>Private, inoffizielle Planungshilfe. Das Programm wird von der Messe laufend ergänzt, maßgeblich ist <a href="https://www.gruenewoche.de/de/events/programm" target="_blank" rel="noopener noreferrer">gruenewoche.de/de/events/programm</a>.</p>
     <p>Stand der Daten: ${standText()}. Programm- und Plandaten: gruenewoche.de. Kurzbeschreibungen in eigenen Worten.</p>
-    <p>Der eigene Plan wird nur auf diesem Gerät gespeichert. Mit „Plan teilen“ in „Mein Tag“ lässt er sich auf ein anderes Gerät übertragen.</p>
-    <div class="knoepfe"><button type="button" data-tat="willkommen">Kurze Anleitung zeigen</button></div>`;
+    <p>Der eigene Plan wird nur auf diesem Gerät gespeichert. Mit „Plan teilen“ in „Mein Tag“ lässt er sich auf ein anderes Gerät übertragen.</p></div>`;
 }
 
 // ------------------------------------------------------------ Meldung und Dialoge
 
 let meldungsUhr;
-function melde(text, knopf, tat) {
-  const m = $('meldung');
-  m.innerHTML = `<span>${esc(text)}</span>${knopf ? `<button type="button">${esc(knopf)}</button>` : ''}`;
-  if (knopf) m.querySelector('button').onclick = () => { m.hidden = true; tat(); };
-  m.hidden = false;
+function meldungWeg() {
   clearTimeout(meldungsUhr);
-  meldungsUhr = setTimeout(() => { m.hidden = true; }, 6000);
+  $('meldung').replaceChildren();
+}
+// Bleibt stehen, solange der Knopf darin den Fokus oder die Maus hat
+function melde(text, knopf, tat) {
+  meldungWeg();
+  const m = $('meldung');
+  m.innerHTML = `<div><p>${esc(text)}</p>${knopf ? `<button type="button">${esc(knopf)}</button>` : ''}</div>`;
+  if (knopf) m.querySelector('button').onclick = () => { meldungWeg(); tat(); };
+  const pruefe = () => {
+    if (m.querySelector(':focus-visible') || m.matches(':hover')) meldungsUhr = setTimeout(pruefe, 2000); else meldungWeg();
+  };
+  meldungsUhr = setTimeout(pruefe, 8000);
 }
 
 const oeffne = (d) => (d.showModal ? d.open || d.showModal() : d.setAttribute('open', ''));
 const schliesse = (d) => (d.close ? d.close() : d.removeAttribute('open'));
+
+// Blatt am Handy: am oberen Rand nach unten wischen schliesst es
+function wischbar(blatt, zu) {
+  let von = null;
+  let weg = 0;
+  blatt.addEventListener('pointerdown', (ev) => {
+    const oben = ev.clientY - blatt.getBoundingClientRect().top;
+    if (BREIT.matches || ev.target.closest('button, input, select') || (oben > 32 && !ev.target.closest('.blatt-kopf'))) return;
+    von = ev.clientY;
+    weg = 0;
+    blatt.setPointerCapture(ev.pointerId);
+  });
+  blatt.addEventListener('pointermove', (ev) => {
+    if (von == null) return;
+    weg = Math.max(0, ev.clientY - von);
+    blatt.style.transform = `translateY(${weg}px)`;
+  });
+  const los = () => {
+    if (von == null) return;
+    von = null;
+    blatt.style.transform = '';
+    if (weg > 80) zu();
+  };
+  blatt.addEventListener('pointerup', los);
+  blatt.addEventListener('pointercancel', los);
+}
 
 function frageUebernehmen(text) {
   const { plan: neu, anzahl, fehlend } = textZuPlan(text, daten);
@@ -523,7 +661,6 @@ function frageUebernehmen(text) {
     if (!neu[z.tag]) z.tag = tage[0];
     z.ansicht = 'meintag';
     z.halle = z.punkt = null;
-    speicher.schreib('gw27-begruesst', true);
     planGeaendert();
     zeigeAlles();
     schreibeAdresse(false);
@@ -545,58 +682,83 @@ function oeffneTeilen() {
 // ------------------------------------------------------------ Bedienung
 
 const TATEN = {
-  'filter-weg': () => { z.filter = { arten: [], halle: '', suche: '', ab: '', fach: z.filter.fach }; zeigeProgramm(); $('f-suche').focus({ preventScroll: true }); },
+  'filter-weg': () => { z.filter = leererFilter(); $('f-suche').value = ''; fuelleFilter(); zeigeTreffer(); if (!$('filter').open) $('f-zahl').scrollIntoView({ block: 'center' }); },
+  'dialog-zu': () => document.querySelectorAll('dialog[open]').forEach(schliesse),
   teilen: oeffneTeilen,
   drucken: () => { fuelleDruck(); print(); },
-  route: () => { z.punkt = z.halle = null; if (BREIT.matches) zeigeAnsicht(); else geheZu('karte'); karte.zurRoute(); },
+  route: () => { z.punkt = z.halle = null; z.gruppe = []; if (BREIT.matches) zeigeAnsicht(); else geheZu('karte'); karte.zurRoute(); },
   'blatt-zu': schliesseBlatt,
   'punkt-weg': () => {
     const k = z.punkt;
     z.punkt = null;
-    if (BREIT.matches) { schreibeAdresse(false); zeigeAnsicht(); return; }
-    geheZu(rollen.woher || 'programm', { oben: false });
+    if (BREIT.matches || !rollen.woher) { schreibeAdresse(false); zeigeAnsicht(); $('plan').focus({ preventScroll: true }); return; }
+    geheZu(rollen.woher, { oben: false });
     document.querySelector(`.ansicht:not([hidden]) [data-zeige="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
   },
-  willkommen: () => oeffne($('willkommen')),
+  'einstieg-weg': () => { speicher.schreib('gw27-begruesst', true); document.querySelector('.einstieg')?.remove(); document.querySelector('#v-programm h2').focus({ preventScroll: true }); },
 };
 
 function bediene() {
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
-    if (!b) return;
+    if (!b) { // Karte eines Programmpunkts irgendwo antippen klappt sie auf und zu
+      const k = ev.target.closest('.eintrag');
+      if (k && !ev.target.closest('a, .mehr') && !String(getSelection())) klappe(k);
+      return;
+    }
     const d = b.dataset;
     if (d.ansicht) { z.punkt = null; if (d.ansicht === z.ansicht) scrollTo(0, 0); else geheZu(d.ansicht); }
     else if (d.tag) waehleTag(Number(d.tag));
     else if (d.gehe) geheZu(d.gehe);
-    else if (d.merken) merke(d.merken, b.getAttribute('aria-pressed') !== 'true');
-    else if (d.zeige) { rollen.woher = z.ansicht; zeigeAufKarte(d.zeige); }
+    else if (d.merken) {
+      setzePunkt(d.merken, b.getAttribute('aria-pressed') !== 'true');
+      if (!b.isConnected) $('k-info').querySelector('[data-merken]')?.focus({ preventScroll: true });
+    }
+    else if (d.entferne) entferne(d.entferne);
+    else if ('klapp' in d) klappe(b.closest('.eintrag'));
+    else if (d.zeige) { rollen.woher = z.ansicht === 'karte' ? null : z.ansicht; zeigeAufKarte(d.zeige); }
+    else if (d.station) zeigeStation([Number(d.station)]);
+    else if (d.hin) $(`station-${d.hin}`).scrollIntoView({ block: 'center', behavior: RUHIG.matches ? 'auto' : 'smooth' });
+    else if ('art' in d) {
+      const nur = z.filter.arten.length === 1 && z.filter.arten[0] === d.art;
+      z.filter.arten = !d.art || nur ? [] : [d.art]; // mehrere Arten zugleich gehen unter "Mehr Filter"
+      zeigeTreffer();
+    } else if (d.ohne) {
+      z.filter[d.ohne] = { fach: false, arten: [] }[d.ohne] ?? '';
+      zeigeTreffer();
+      $('f-auf').focus({ preventScroll: true });
+    } else if (b.id === 'f-auf') { fuelleFilter(); oeffne($('filter')); }
     else if (d.halle) zeigeHalleAufKarte(d.halle);
-    else if (d.lies) {
-      const t = b.closest('li').querySelector('.text');
-      t.hidden = !t.hidden;
-      b.setAttribute('aria-expanded', !t.hidden);
-    } else if (d.tat) TATEN[d.tat]();
+    else if (d.tat) TATEN[d.tat]();
   });
-  $('tag-zurueck').onclick = () => waehleTag(z.tag - 1);
-  $('tag-vor').onclick = () => waehleTag(z.tag + 1);
 
-  const prog = $('v-programm');
-  prog.addEventListener('click', (ev) => {
-    if (ev.target.id !== 'f-auf') return;
-    z.filterOffen = !z.filterOffen;
-    $('f-feld').hidden = !z.filterOffen;
-    ev.target.setAttribute('aria-expanded', z.filterOffen);
-  });
-  prog.addEventListener('input', (ev) => {
+  $('v-programm').addEventListener('input', (ev) => {
     if (ev.target.id === 'f-suche') { z.filter.suche = ev.target.value; zeigeTreffer(); }
   });
-  prog.addEventListener('change', (ev) => {
-    const el = ev.target;
-    if (el.name === 'art') z.filter.arten = [...prog.querySelectorAll('[name=art]:checked')].map((c) => c.value);
-    else if (el.id === 'f-halle') z.filter.halle = el.value;
-    else if (el.id === 'f-ab') z.filter.ab = el.value;
-    else if (el.id === 'f-fach') { z.filter.fach = el.checked; zeigeProgramm(); $('f-fach').focus({ preventScroll: true }); return; } else return;
+  $('filter').addEventListener('change', () => {
+    z.filter.halle = $('f-halle').value;
+    z.filter.ab = $('f-ab').value;
+    z.filter.fach = $('f-fach').checked;
+    z.filter.arten = [...$('f-arten').querySelectorAll(':checked')].map((c) => c.value);
+    const fokus = document.activeElement?.value;
+    fuelleFilter();
+    if (!document.activeElement?.id) $('f-arten').querySelector(`[value="${fokus}"]`)?.focus({ preventScroll: true });
     zeigeTreffer();
+  });
+  $('filter').addEventListener('close', () => $('f-auf')?.focus({ preventScroll: true }));
+  document.querySelectorAll('dialog').forEach((d) => {
+    wischbar(d, () => schliesse(d));
+    d.addEventListener('click', (ev) => { // neben das Blatt getippt
+      const r = d.getBoundingClientRect();
+      if (ev.target === d && (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right)) schliesse(d);
+    });
+  });
+  wischbar($('blatt'), schliesseBlatt);
+  $('blatt').addEventListener('keydown', (ev) => { // Am Handy liegt das Blatt ueber der Karte: der Fokus bleibt darin
+    if (ev.key !== 'Tab' || BREIT.matches) return;
+    const ziele = [...$('blatt').querySelectorAll('button, a')].filter((x) => x.offsetParent);
+    const ende = ev.shiftKey ? ziele[0] : ziele.at(-1);
+    if (document.activeElement === ende || (ev.shiftKey && document.activeElement === $('blatt-titel'))) { ev.preventDefault(); (ev.shiftKey ? ziele.at(-1) : ziele[0]).focus(); }
   });
   $('v-meintag').addEventListener('change', (ev) => {
     if (ev.target.id !== 'start') return;
@@ -613,7 +775,6 @@ function bediene() {
     catch { $('t-status').textContent = 'Der Link ist markiert und kann jetzt von Hand kopiert werden.'; }
   };
   $('t-zu').onclick = () => schliesse($('teilen'));
-  $('willkommen').addEventListener('close', () => speicher.schreib('gw27-begruesst', true));
 
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && z.halle && !document.querySelector('dialog[open]')) schliesseBlatt(); });
   addEventListener('beforeprint', fuelleDruck);
@@ -622,6 +783,7 @@ function bediene() {
   addEventListener('storage', (ev) => { if (ev.key === 'gw27-plan') { ladePlan(); zeigeAlles(); } });
   const masse = () => {
     document.documentElement.style.setProperty('--kopf', `${$('kopf').offsetHeight}px`);
+    document.documentElement.style.setProperty('--titel', BREIT.matches ? '0px' : `${$('kopf-zeile').offsetHeight}px`);
     karte.sichtbar();
   };
   new ResizeObserver(masse).observe($('kopf'));
@@ -659,7 +821,7 @@ async function los() {
   z.tag = messeHeute || (TAGE.includes(zuletzt) ? zuletzt : 15);
   ladePlan();
   const geteilt = liesAdresse();
-  karte = baueKarte(karteDaten, { beiHalle: oeffneHalle, hallenName });
+  karte = baueKarte(karteDaten, { beiHalle: oeffneHalle, beiStation: zeigeStation, beiLeer: () => { if (z.halle) schliesseBlatt(); }, hallenName });
   $('laden').remove();
   zeigeInfos();
   bediene();
@@ -667,10 +829,7 @@ async function los() {
   if (z.punkt) karte.zuPunkt(nachK.get(z.punkt));
   else if (z.halle) karte.zuHalle(z.halle);
   if (geteilt) frageUebernehmen(geteilt);
-  else {
-    schreibeAdresse(false);
-    if (!speicher.lies('gw27-begruesst', false)) oeffne($('willkommen'));
-  }
+  else schreibeAdresse(false);
 }
 
 los();
