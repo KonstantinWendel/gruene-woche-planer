@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Selbsttest Tagesplaner</title></head>
+<body>
+<h1>Selbsttest</h1>
+<pre id="ergebnis">läuft …</pre>
+<script type="module">
+import * as L from './logik.js';
+const zeilen = [];
+let fehler = 0;
+const pruefe = (name, ok, info = '') => { if (!ok) fehler++; zeilen.push(`${ok ? 'OK    ' : 'FEHLER'} ${name}${info !== '' ? ` [${info}]` : ''}`); };
+try {
+  const [daten, karte] = await Promise.all(['daten/programm.json', 'daten/karte.json'].map((p) => fetch(p).then((r) => r.json())));
+  const tage = [15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
+  pruefe('Daten geladen', daten.events.length > 900 && karte.hallen.length > 15, `${daten.events.length} Punkte, ${karte.hallen.length} Hallen`);
+  pruefe('Jeder Tag hat Punkte', tage.every((t) => L.punkteAmTag(daten, t).length > 20), tage.map((t) => L.punkteAmTag(daten, t).length).join(' '));
+  pruefe('Wochentage', L.wochentag(15) === 'Freitag' && L.wochentag(24) === 'Sonntag');
+  pruefe('Kennungen eindeutig', new Set(daten.events.map((e) => e.k)).size === daten.events.length);
+
+  const leer = { arten: [], halle: '', suche: '', ab: '', fach: false };
+  const alle = L.filtere(daten, 16, leer);
+  const mitFach = L.filtere(daten, 16, { ...leer, fach: true });
+  pruefe('Fachprogramm ist zuerst ausgeblendet', alle.every((e) => !L.istFach(e, daten.kategorien)) && mitFach.length > alle.length, `${alle.length} / ${mitFach.length}`);
+  const koch = L.filtere(daten, 16, { ...leer, arten: ['koch'] });
+  pruefe('Filter Art', koch.length > 0 && koch.every((e) => e.kat.includes('koch')), koch.length);
+  const h5 = L.filtere(daten, 16, { ...leer, halle: '5' });
+  pruefe('Filter Halle', h5.length > 0 && h5.every((e) => e.halle === '5'), h5.length);
+  const ab15 = L.filtere(daten, 16, { ...leer, ab: '15:00' });
+  pruefe('Filter Uhrzeit', ab15.length > 0 && ab15.length < alle.length && ab15.every((e) => e.von >= '15:00' || e.bis > '15:00'), ab15.length);
+  pruefe('Suche ohne Umlaute und Großschreibung', L.filtere(daten, 16, { ...leer, suche: 'THÜRINGEN' }).length > 0 && L.filtere(daten, 16, { ...leer, suche: 'THÜRINGEN' }).length === L.filtere(daten, 16, { ...leer, suche: 'thuringen' }).length);
+  pruefe('Suche ohne Treffer', L.filtere(daten, 16, { ...leer, suche: 'xyzxyz' }).length === 0);
+  pruefe('Reihenfolge nach Beginn', alle.every((e, i) => !i || alle[i - 1].von <= e.von));
+
+  const p = (von, bis, halle = '5', punkt = [0, 0]) => ({ k: von, titel: von, von, bis, halle, punkt });
+  pruefe('Überschneidung erkannt', L.ueberschneidungen([p('10:00', '11:00'), p('10:30', '12:00')]).length === 1);
+  pruefe('Anschluss ist keine Überschneidung', L.ueberschneidungen([p('10:00', '11:00'), p('11:00', '12:00')]).length === 0);
+  pruefe('Gleicher Beginn ist eine Überschneidung', L.ueberschneidungen([p('10:00', '10:30'), p('10:00', '11:00')]).length === 1);
+  pruefe('Ganztägiges Angebot zählt nicht', L.ueberschneidungen([p('10:00', '18:00'), p('11:00', '12:00')]).length === 0);
+
+  const netz = L.baueNetz(karte);
+  const orte = [...karte.hallen.map((h) => ({ raum: h.id, punkt: h.mitte })), ...karte.eingaenge.map((e) => ({ raum: e.id, punkt: e.ort }))];
+  let paare = 0; let ohne = 0; let laengster = 0; let ungleich = 0; let luecke = 0;
+  for (const a of orte) for (const b of orte) if (a !== b) {
+    paare++;
+    const w = L.weg(netz, a, b);
+    if (!w) { ohne++; continue; }
+    laengster = Math.max(laengster, w.meter);
+    if (Math.abs(w.meter - L.weg(netz, b, a).meter) > 0.5) ungleich++;
+    if (w.linie.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - w.linie[i][0], q[1] - w.linie[i][1]), 0) - w.meter > 0.5) luecke++;
+  }
+  pruefe('Weg zwischen allen Hallen und Eingängen', ohne === 0, `${paare} Paare, längster ${Math.round(laengster)} m`);
+  pruefe('Hin- und Rückweg gleich lang', ungleich === 0);
+  pruefe('Linie passt zur Länge', luecke === 0);
+  const ort = (id) => orte.find((o) => o.raum === id);
+  const w = L.weg(netz, ort('5'), ort('20'));
+  pruefe('Von 5.2 nach 20 außen herum', w.raeume.join(' ') === '5 25 23 22 21 20', `${w.raeume.join(' > ')}, ${Math.round(w.meter)} m, ${L.gehzeit(w.meter)} Min.`);
+  pruefe('Wege führen nicht durch Eingänge nach draußen', orte.every((a) => orte.every((b) => a.raum === b.raum || a.raum === 'citycube' || b.raum === 'citycube'
+    || L.weg(netz, a, b).raeume.slice(1, -1).every((r) => !netz.eingaenge.has(r) && r !== 'citycube'))));
+  const knapp = L.tagesplan(netz, [p('10:00', '11:00', '5', ort('5').punkt), p('11:02', '12:00', '20', ort('20').punkt)], 'sued');
+  pruefe('Knappe Zeit erkannt', knapp.schritte[1].status === 'knapp', `${knapp.schritte[1].luft} Min. Luft, ${knapp.schritte[1].minuten} Min. Weg`);
+
+  // Merken und Entfernen wie in der App, danach Teilen-Link hin und zurueck
+  const plan = {};
+  for (const t of tage) plan[t] = L.punkteAmTag(daten, t).slice(0, 5).map((e) => e.k);
+  plan[15] = plan[15].filter((k) => k !== plan[15][0]);
+  const text = L.planZuText(plan);
+  const zurueck = L.textZuPlan(new URLSearchParams(`plan=${text}`).get('plan'), daten);
+  pruefe('Teilen-Link hin und zurück', JSON.stringify(zurueck.plan) === JSON.stringify(plan) && zurueck.fehlend === 0, `${zurueck.anzahl} Punkte, ${text.length} Zeichen`);
+  const kaputt = L.textZuPlan('16.zzzzzz.<b>_99.abc_murks', daten);
+  pruefe('Ungültiger Teilen-Link', kaputt.anzahl === 0);
+  pruefe('Pläne zusammenführen', L.fuegeZusammen({ 16: ['a', 'b'] }, { 16: ['b', 'c'], 17: ['d'] })[16].join() === 'a,b,c');
+  pruefe('Alle Links zeigen auf gruenewoche.de', daten.events.every((e) => new URL(L.originalLink(e)).host === 'www.gruenewoche.de'));
+
+  // Die echte App in einem Rahmen: merken, entfernen, Speicher
+  const vorher = { ...localStorage };
+  localStorage.setItem('gw27-begruesst', 'true');
+  localStorage.setItem('gw27-plan', '{}');
+  const rahmen = document.createElement('iframe');
+  rahmen.style.cssText = 'width:390px;height:844px';
+  rahmen.src = 'index.html#tag=2027-01-16&ansicht=programm';
+  document.body.append(rahmen);
+  const warte = async (f) => { for (let i = 0; i < 100; i++) { try { if (f()) return true; } catch { /* laedt noch */ } await new Promise((r) => setTimeout(r, 50)); } return false; };
+  const doc = () => rahmen.contentDocument;
+  await warte(() => doc().querySelector('.merken'));
+  pruefe('App zeigt Programm', doc().querySelectorAll('#treffer .punkt').length === alle.length, doc().querySelectorAll('#treffer .punkt').length);
+  doc().querySelector('.merken').click();
+  pruefe('Merken speichert', JSON.parse(localStorage.getItem('gw27-plan'))[16]?.length === 1 && doc().querySelectorAll('#v-meintag .station').length === 1);
+  doc().querySelector('.merken').click();
+  pruefe('Entfernen speichert', JSON.parse(localStorage.getItem('gw27-plan'))[16]?.length === 0 && doc().querySelectorAll('#v-meintag .station').length === 0);
+  rahmen.remove();
+  for (const k of ['gw27-begruesst', 'gw27-plan', 'gw27-tag']) if (k in vorher) localStorage.setItem(k, vorher[k]); else localStorage.removeItem(k);
+} catch (f) { fehler++; zeilen.push(`FEHLER Abbruch: ${f.stack}`); }
+zeilen.push('', fehler ? `${fehler} FEHLER` : `ALLES OK (${zeilen.length} Prüfungen)`);
+document.getElementById('ergebnis').textContent = zeilen.join('\n');
+</script>
+</body>
+</html>

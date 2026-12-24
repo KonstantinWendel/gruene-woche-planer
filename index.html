@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grüne Woche 2027 · Tagesplaner</title>
+<meta name="description" content="Private, inoffizielle Planungshilfe für einen Besuch der Grünen Woche 2027 in Berlin.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f3d36">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f3d36'/%3E%3Cpath d='M8 23C8 13 14 8 25 8c0 11-6 16-14 15' fill='%23c9d92b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-ansicht="programm">
+<a class="sprung" href="#inhalt">Zum Inhalt springen</a>
+
+<header class="kopf" id="kopf">
+  <div class="kopf-zeile">
+    <h1>Grüne Woche 2027 <span>· Tagesplaner</span></h1>
+    <nav class="bereiche" aria-label="Bereiche">
+      <button type="button" data-ansicht="programm">Programm</button>
+      <button type="button" data-ansicht="meintag">Mein Tag<span class="zahl" id="zahl-meintag" hidden></span></button>
+      <button type="button" data-ansicht="karte">Karte</button>
+      <button type="button" data-ansicht="infos">Infos</button>
+    </nav>
+  </div>
+  <div class="tagleiste" role="group" aria-label="Messetag wählen">
+    <button type="button" class="pfeil" id="tag-zurueck" aria-label="Vorheriger Tag"><span aria-hidden="true">‹</span></button>
+    <div class="tage" id="tage"></div>
+    <button type="button" class="pfeil" id="tag-vor" aria-label="Nächster Tag"><span aria-hidden="true">›</span></button>
+  </div>
+</header>
+
+<div class="flaeche">
+  <main id="inhalt" tabindex="-1">
+    <p id="laden" class="hinweis">Das Programm wird geladen …</p>
+    <section id="v-programm" class="ansicht" aria-labelledby="programm-titel" hidden></section>
+    <section id="v-meintag" class="ansicht" aria-labelledby="meintag-titel" hidden></section>
+    <section id="v-infos" class="ansicht" aria-labelledby="infos-titel" hidden></section>
+  </main>
+  <section id="v-karte" aria-label="Hallenplan mit Laufwegen">
+    <div class="k-oben" id="k-oben"></div>
+    <svg id="plan" role="group" aria-label="Hallenplan. Halle auswählen, um ihr Programm zu sehen." tabindex="0"></svg>
+    <div class="legende" id="legende" hidden></div>
+    <div class="k-knoepfe" id="k-knoepfe">
+      <button type="button" id="k-minus" aria-label="Karte verkleinern">−</button>
+      <button type="button" id="k-plus" aria-label="Karte vergrößern">+</button>
+      <button type="button" id="k-alles" class="breit">Alles zeigen</button>
+    </div>
+    <div class="k-info" id="k-info" aria-live="polite"></div>
+    <aside class="blatt" id="blatt" aria-labelledby="blatt-titel" hidden></aside>
+  </section>
+</div>
+
+<div class="meldung" id="meldung" role="status" hidden></div>
+
+<dialog id="willkommen" aria-labelledby="w-titel">
+  <h2 id="w-titel">Willkommen zur Grünen Woche</h2>
+  <p>So entsteht ein Plan für den Messebesuch:</p>
+  <ol class="schritte">
+    <li><b>Tag wählen</b> Oben in der Leiste stehen alle Messetage.</li>
+    <li><b>Punkte merken</b> Was gefällt, mit „Merken“ in den eigenen Plan übernehmen.</li>
+    <li><b>Karte ansehen</b> Die Karte zeigt, wo alles stattfindet und wie der Weg dorthin ist.</li>
+  </ol>
+  <form method="dialog"><button class="haupt">Los geht’s</button></form>
+</dialog>
+
+<dialog id="uebernehmen" aria-labelledby="u-titel">
+  <h2 id="u-titel">Plan übernehmen?</h2>
+  <p id="u-text"></p>
+  <div class="knoepfe senkrecht">
+    <button type="button" class="haupt" id="u-dazu">Plan übernehmen</button>
+    <button type="button" id="u-ersetzen">Eigenen Plan dadurch ersetzen</button>
+    <button type="button" id="u-nein">Nicht übernehmen</button>
+  </div>
+</dialog>
+
+<dialog id="teilen" aria-labelledby="t-titel">
+  <h2 id="t-titel">Plan teilen</h2>
+  <p>Dieser Link enthält alle gemerkten Punkte. Auf einem anderen Handy oder PC geöffnet, lässt sich der Plan dort übernehmen.</p>
+  <label for="t-link">Link zum Plan</label>
+  <input id="t-link" readonly>
+  <div class="knoepfe senkrecht">
+    <button type="button" class="haupt" id="t-senden">Link verschicken</button>
+    <button type="button" id="t-kopieren">Link kopieren</button>
+    <button type="button" id="t-zu">Schließen</button>
+  </div>
+  <p id="t-status" role="status"></p>
+</dialog>
+
+<section id="druck" aria-hidden="true"></section>
+<noscript><p class="hinweis">Für den Tagesplaner muss JavaScript im Browser eingeschaltet sein.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
